@@ -42,7 +42,7 @@ class Trainer():
         # data
         self.train_dataset = train_dataset
         self.train_loader = self._prepare_dataloader(train_dataset)
-        self.val_loader = self._prepare_dataloader(val_dataset) if val_dataset else None
+        self.val_loader = self._prepare_dataloader(val_dataset, train=False) if val_dataset else None
 
         # init train state
         self.epochs_run = 0
@@ -58,15 +58,16 @@ class Trainer():
         # if present, load it
         self._load_snapshot()
         
-        self.metrics_history = self._load_metrics_history()
+        history = self._load_metrics_history()
 
         # best val_loss seen so far (see train()'s best_snapshot.pt save below).
-        # recovered from history on resume, so a resumed run doesn't reset to +inf and
+        # recovered on resume, so a resumed run doesn't reset to +inf and
         # overwrite a legitimately better best_snapshot.pt with a worse one.
-        self.best_val_loss = min(
-            (row["val_loss"] for row in self.metrics_history if row["val_loss"] is not None),
-            default=float("inf"),
-        )
+        self.best_val_loss = self._load_best_val_loss(history)
+
+        # epochs past the loaded snapshot are going to be trained again, so drop their
+        # rows to avoid duplicates
+        self.metrics_history = [row for row in history if row["epoch"] <= self.epochs_run]
 
         # let process wait till all are ready to run
         dist.barrier()
@@ -75,23 +76,45 @@ class Trainer():
         device_ids = None if self.device.type == "cpu" else [self.local_rank]
         self.model = DDP(self.model, device_ids=device_ids)
 
-    def _prepare_dataloader(self, dataset: Dataset):
+    def _prepare_dataloader(self, dataset: Dataset, train: bool = True):
+        if train:
+            sampler = DistributedSampler(dataset)
+        else:
+            # each sample exactly once, in order. DistributedSampler would shuffle by
+            # default and repeat samples to give all ranks the same count
+            sampler = range(self.global_rank, len(dataset), dist.get_world_size())
         return DataLoader(
             dataset,
             batch_size=self.config.batch_size,
             pin_memory=True,  # optimize the host-to-device transfer time
             shuffle=False,  # needs to be false when using distributedsampler
             num_workers=self.config.data_loader_workers,
-            sampler=DistributedSampler(dataset),
+            sampler=sampler,
             collate_fn=self.collate_fn,
         )
 
-    def _load_snapshot(self):
+    def _read_snapshot(self, path):
+        # only a missing file returns None. any other error (corrupt file, permissions,
+        # ...) propagates, so an existing snapshot is never silently overwritten
         try:
-            snapshot = fsspec.open(self.config.snapshot_path)
-            with snapshot as f:
-                snapshot_data = torch.load(f, map_location="cpu")
-        except:
+            with fsspec.open(path, "rb") as f:
+                return torch.load(f, map_location="cpu")
+        except FileNotFoundError:
+            return None
+
+    def _load_best_val_loss(self, history):
+        best = self._read_snapshot(self._best_snapshot_path())
+        if best is not None and best.get("val_loss") is not None:
+            return best["val_loss"]
+        # best snapshots without a stored val_loss: fall back to the metrics history
+        return min(
+            (row["val_loss"] for row in history if row["val_loss"] is not None),
+            default=float("inf"),
+        )
+
+    def _load_snapshot(self):
+        snapshot_data = self._read_snapshot(self.config.snapshot_path)
+        if snapshot_data is None:
             print("Snapshot not found. Starting training from scratch")
             return
 
@@ -115,7 +138,7 @@ class Trainer():
         try:
             with fsspec.open(csv_path, "r", newline="") as f:
                 rows = list(csv.DictReader(f))
-        except Exception:
+        except FileNotFoundError:
             return []
 
         def to_float(value):
@@ -161,8 +184,6 @@ class Trainer():
             fig.savefig(f, format="png")
         plt.close(fig)
 
-        print(f"Metrics saved to {csv_path} and {png_path}")
-
     def _move_to_device(self, obj):
         # recursively move any nesting of tensors (list/tuple/dict) to self.device,
         # leaving non-tensor entries (e.g. None for an absent modality) untouched
@@ -174,9 +195,9 @@ class Trainer():
             return {key: self._move_to_device(value) for key, value in obj.items()}
         return obj
 
-    def _run_batch(self, x, y, train: bool = True):
+    def _run_batch(self, model, x, y, train: bool = True):
         with torch.set_grad_enabled(train):
-            pred = self.model(x)
+            pred = model(x)
             loss = self.loss_fn(pred, y)
 
         if train:
@@ -191,28 +212,37 @@ class Trainer():
         self.model.train(train)
 
         # DistributedSampler reuses the same shuffle order every epoch unless told
-        # which epoch it is. only the train loader needs this (val is shuffle=False anyway).
+        # which epoch it is. only the train loader uses one (val isn't shuffled).
         if isinstance(dataloader.sampler, DistributedSampler):
             dataloader.sampler.set_epoch(epoch)
 
-        total_loss = 0.0
+        # ranks can hold different numbers of val batches, so eval skips the DDP wrapper
+        # to avoid any collective call inside forward
+        model = self.model if train else self.model.module
+
+        total_loss, total_weight = 0.0, 0
+        remaining = len(dataloader.sampler)
         for x, y in dataloader:
             x = self._move_to_device(x)
             y = self._move_to_device(y)
-            loss = self._run_batch(x, y, train=train)
-            total_loss += loss
+            loss = self._run_batch(model, x, y, train=train)
+            # train: every batch weighs the same. eval: weigh by number of samples, so
+            # a smaller last batch doesn't count as much as a full one
+            weight = 1 if train else min(dataloader.batch_size, remaining)
+            remaining -= weight
+            total_loss += loss * weight
+            total_weight += weight
 
-        local_avg = total_loss / len(dataloader)
         # average across GPUs so the reported/logged/plotted loss reflects the whole batch
         # across all ranks, not just this rank's local shard.
-        loss_tensor = torch.tensor(local_avg, device=self.device)
-        dist.all_reduce(loss_tensor, op=dist.ReduceOp.SUM)
-        return (loss_tensor / dist.get_world_size()).item()
+        totals = torch.tensor([total_loss, total_weight], dtype=torch.float32, device=self.device)
+        dist.all_reduce(totals, op=dist.ReduceOp.SUM)
+        return (totals[0] / totals[1]).item()
 
     def _best_snapshot_path(self):
         return os.path.join(os.path.dirname(self.config.snapshot_path) or ".", "best_snapshot.pt")
 
-    def _save_snapshot(self, epoch, path=None):
+    def _save_snapshot(self, epoch, path=None, val_loss=None):
         path = path or self.config.snapshot_path
         model = self.model
 
@@ -223,6 +253,7 @@ class Trainer():
             optimizer_state=self.optimizer.state_dict(),
             finished_epoch=epoch,
             scheduler_state=self.scheduler.state_dict() if self.scheduler is not None else None,
+            val_loss=val_loss,
         )
         # save the snapshot
         snapshot = asdict(snapshot)
@@ -266,10 +297,12 @@ class Trainer():
                 self._log_epoch(epoch, train_loss, val_loss, lr, time.time() - start_time)
                 if val_loss is not None and val_loss < self.best_val_loss:
                     self.best_val_loss = val_loss
-                    self._save_snapshot(epoch, path=self._best_snapshot_path())
-                if epoch % self.save_every == 0:
-                    self._save_metrics()
+                    self._save_snapshot(epoch, path=self._best_snapshot_path(), val_loss=val_loss)
+                # every epoch, independently of save_every
+                self._save_metrics()
 
         if self.global_rank == 0:
             self._save_metrics()
+            csv_path, png_path = self._metrics_paths()
+            print(f"Metrics saved to {csv_path} and {png_path}")
             print("Training complete.")

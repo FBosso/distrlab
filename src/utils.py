@@ -24,6 +24,7 @@ class Snapshot:
     optimizer_state: Dict[str, Any]
     finished_epoch: int
     scheduler_state: Optional[Dict[str, Any]] = None
+    val_loss: Optional[float] = None
 
 
 #main imported functions
