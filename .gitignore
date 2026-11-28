@@ -12,3 +12,4 @@ Dockerfile
 .dockerignore
 kfp_pipeline_local/
 
+.vscode
