@@ -13,3 +13,4 @@ Dockerfile
 kfp_pipeline_local/
 
 .vscode
+CLAUDE.md
