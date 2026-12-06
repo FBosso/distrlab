@@ -41,6 +41,11 @@ RUN_DIR=${run_dir:-"outputs/${EXPERIMENT}/$(date +%Y-%m-%d_%H-%M-%S)"}
 echo "Experiment  : $EXPERIMENT"
 echo "Run dir     : $RUN_DIR"
 
+# Each node writes its exit code to $RUN_DIR/node_<i>.exit (see below). Remove the files
+# of an earlier job in the same run dir (resume), so they cannot stand in for this one.
+mkdir -p "$RUN_DIR"
+rm -f "$RUN_DIR"/node_*.exit
+
 # Extra Hydra overrides layered on top of whatever `experiment` selects (epoch count,
 # dataset stride, LR, ...), e.g.:
 #   qsub -v experiment=example,hydra_overrides="trainer_config.max_epochs=25" src/train_multi_node.sh
@@ -55,6 +60,7 @@ export LOGLEVEL=INFO
 export NCCL_DEBUG=INFO
 
 # Launch one torchrun per node
+pids=()
 for ((i=0; i<NNODES; i++)); do
     pbsdsh -n "$i" -- bash -lc "
         set -e
@@ -74,6 +80,8 @@ for ((i=0; i<NNODES; i++)); do
         echo MASTER_PORT=$MASTER_PORT
         echo ==========================
 
+        # capture the exit code, so that set -e cannot skip writing it
+        rc=0
         torchrun \
             --nnodes=$NNODES \
             --node_rank=\$PBS_NODENUM \
@@ -83,8 +91,38 @@ for ((i=0; i<NNODES; i++)); do
             src/main.py \
             experiment=$EXPERIMENT \
             hydra.run.dir=$RUN_DIR \
-            $HYDRA_OVERRIDES
+            $HYDRA_OVERRIDES || rc=\$?
+        echo \$rc > '$RUN_DIR/node_$i.exit'
+        exit \$rc
     " &
+    pids+=($!)
 done
 
-wait
+# A bare `wait` always returns 0, and pbsdsh may not pass on the exit status of the
+# remote command. So the job fails if pbsdsh fails, or if a node's exit file is
+# missing (the node never got to the end) or not 0.
+failed=0
+for i in "${!pids[@]}"; do
+    status=0
+    wait "${pids[$i]}" || status=$?
+    if [[ $status -ne 0 ]]; then
+        echo "Node $i: pbsdsh exited with $status" >&2
+        failed=1
+    fi
+done
+for ((i=0; i<NNODES; i++)); do
+    exit_file="$RUN_DIR/node_$i.exit"
+    if [[ ! -f "$exit_file" ]]; then
+        echo "Node $i: no exit status ($exit_file is missing)" >&2
+        failed=1
+    elif [[ "$(<"$exit_file")" != "0" ]]; then
+        echo "Node $i: training exited with $(<"$exit_file")" >&2
+        failed=1
+    fi
+done
+
+if [[ $failed -ne 0 ]]; then
+    echo "Job FAILED" >&2
+    exit 1
+fi
+echo "Job finished: all $NNODES nodes exited with 0"
