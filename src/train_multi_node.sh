@@ -88,7 +88,7 @@ for ((i=0; i<NNODES; i++)); do
             --nproc_per_node=$GPUS_PER_NODE \
             --master_addr=$MASTER_ADDR \
             --master_port=$MASTER_PORT \
-            src/main.py \
+            -m example_project.main \
             experiment=$EXPERIMENT \
             hydra.run.dir=$RUN_DIR \
             $HYDRA_OVERRIDES || rc=\$?

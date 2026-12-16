@@ -62,7 +62,7 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 0.2 | Automatic tests in CI | push branch | DONE |
 | 0.3 | A failed job reports failure | cluster | REVIEW |
 | 0.4 | Safe snapshots | | DONE |
-| 0.5 | Code in a named package | | TODO |
+| 0.5 | Code in a named package | | REVIEW |
 | 0.6 | Correct version limits | | TODO |
 | 0.7 | Settings for each node | cluster | TODO |
 | **G0** | **Gate: Phase 0 accepted; decisions D1, D2** | decide | TODO |
@@ -868,3 +868,4 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-06 | 0.3 | `pbsdsh -n <i>` picks line `<i>` of `PBS_NODEFILE`, but the script counts unique hosts (`sort -u`). The two only match while each `select` chunk has `mpiprocs=1`. With `mpiprocs=8`, the file has 8 lines per host, so `-n 1` is still the first host: both node launchers would start on one host. Not repaired; it affects step 0.7 and step 2.3. | |
 | 2026-12-16 | 0.3 | The owner submitted the cluster check jobs, but after several weeks they have not started. The owner check is still open; the step stays `REVIEW`. | Move on to 0.4. |
 | 2026-12-16 | 0.4 | `metrics.csv` and `metrics.png` are still written directly to the final file (`_save_metrics`). A job killed during that write leaves a partial CSV. Since 0.4, the next run then stops with "Cannot read metrics history" instead of resuming. The step only asked for atomic snapshots. Not repaired. | |
+| 2026-12-16 | 0.5 | The step does not list `.github/workflows/ci.yml`, but CI installs only the dependencies (`uv pip install -r pyproject.toml`), so it could not import `example_project`. Added one line: `uv pip install --no-deps -e .`. | |

@@ -4,7 +4,7 @@ from collections import OrderedDict
 import torch
 from torch.distributed import init_process_group
 import os
-from models.model import Model
+from example_project.models.model import Model
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 from torch.utils.data import random_split

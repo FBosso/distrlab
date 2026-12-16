@@ -1,5 +1,8 @@
 # src
 
+The code is in the package `example_project/` (imports: `from example_project.utils import ...`).
+The file names below are inside it. Start it with `torchrun ... -m example_project.main`.
+
 - `main.py`: Hydra entrypoint. `ddp_setup()` -> build objects (`utils.get_train_objs`) -> `Trainer.train()`.
 - `trainer.py`: the DDP training loop. snapshot/resume, metrics CSV+plot. Model-agnostic, shouldn't need edits.
 - `utils.py`: `get_train_objs` wires up whatever the active `config/experiment/*.yaml` points at (model components, optimizer/scheduler, loss, dataset, collate_fn) via `hydra.utils.instantiate`.

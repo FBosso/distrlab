@@ -7,8 +7,8 @@ across hundreds of GPUs without wiring anything yourself.
 You write the code for your architecture, drop it in the right place, and pair it with a
 config file per component. That's it, you're ready to scale. Want to swap a backbone for
 a benchmark, or go from "an idea on my laptop" to a DDP run on an HPC cluster? Thanks to
-Hydra, that's just a config change: one `Trainer` (`src/trainer.py`), one config tree, 
-and the same `src/main.py` drive every launch path, local or PBS/torchrun on HPC. 
+Hydra, that's just a config change: one `Trainer` (`src/example_project/trainer.py`),
+one config tree, and the same `example_project.main` drive every launch path, local or PBS/torchrun on HPC. 
 Interrupted runs resume automatically too: model, optimizer, and scheduler state are 
 checkpointed regularly by design.
 
@@ -20,7 +20,7 @@ own model and data. The plumbing around it doesn't change.
 
 ```bash
 uv sync
-uv run torchrun --standalone --nproc_per_node=1 src/main.py
+uv run torchrun --standalone --nproc_per_node=1 -m example_project.main
 ```
 
 Trains the example model for a few epochs on synthetic data, writing a snapshot, a
@@ -32,13 +32,14 @@ resumable `metrics.csv`/`metrics.png`, and logs under `outputs/example/<timestam
   `config/experiment/*.yaml` selects a full experiment (which model components, dataset,
   loss, optimizer); `config/component/*/` holds the swappable pieces each experiment
   picks from. See `config/experiment/example.yaml` for the pattern.
-- `src/`: see `src/README.md`.
+- `src/`: the job script, and the code in the package `src/example_project/`. See
+  `src/README.md`. Start the code as a module (`-m example_project.main`), not as a file.
 
 ## Running it
 
 **Locally, single node:**
 ```bash
-uv run torchrun --standalone --nproc_per_node=<N> src/main.py [experiment=<name>] [hydra overrides...]
+uv run torchrun --standalone --nproc_per_node=<N> -m example_project.main [experiment=<name>] [hydra overrides...]
 ```
 
 **On an HPC cluster (PBS):**
@@ -50,9 +51,10 @@ Edit the lines marked `EDIT ME` (queue, resources, module names) for your cluste
 
 ## Adapting this to your own project
 
-1. Write your `Dataset` under `src/datasets/` (see `mock.py` for the expected item
-   shape) and a matching `config/component/dataset/*.yaml`.
-2. Replace `src/models/component_1/2/3` with your own architecture (that can have an 
+1. Write your `Dataset` under `src/example_project/datasets/` (see `mock.py` for the expected item
+   shape) and a matching `config/component/dataset/*.yaml`. Its `_target_` is the full
+   import path, for example `example_project.datasets.mock.MockDataset`.
+2. Replace `src/example_project/models/component_1/2/3` with your own architecture (that can have an 
    arbitrary number and type of components) `model.py`'s forward pass is a fixed 
    `component_1 -> component_2 -> component_3` pipeline. Add more stages there if three 
    doesn't fit.

@@ -1,15 +1,15 @@
 import hydra
 from torch.distributed import destroy_process_group
-from utils import ddp_setup
+from example_project.utils import ddp_setup
 from omegaconf import DictConfig
-from utils import TrainerConfig, get_train_objs
-from trainer import Trainer
+from example_project.utils import TrainerConfig, get_train_objs
+from example_project.trainer import Trainer
 
 
 
 
 @hydra.main(
-    version_base=None, config_path="../config", config_name="config"
+    version_base=None, config_path="../../config", config_name="config"
 )
 def main(cfg: DictConfig):
     ddp_setup()

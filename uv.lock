@@ -167,7 +167,7 @@ wheels = [
 [[package]]
 name = "distrlab"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "fsspec" },
     { name = "hydra-core" },
