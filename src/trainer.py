@@ -15,6 +15,27 @@ from torch.utils.data.distributed import DistributedSampler
 import fsspec
 from dataclasses import asdict
 
+
+def atomic_torch_save(obj, path):
+    """Save to a temporary file in the same directory, then rename it over `path`.
+
+    A job killed during the save leaves the old file whole: os.replace is atomic on
+    one file system. Local paths only.
+    """
+    path = os.fspath(path)
+    tmp_path = f"{path}.tmp"
+    try:
+        torch.save(obj, tmp_path)
+        # flush to disk before the rename, so the new name never points at lost data
+        with open(tmp_path, "rb") as f:
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+
+
 class Trainer():
 
     def __init__(
@@ -101,6 +122,11 @@ class Trainer():
                 return torch.load(f, map_location="cpu")
         except FileNotFoundError:
             return None
+        except Exception as e:
+            raise RuntimeError(
+                f"Cannot load snapshot {path}: {e}. The file exists, so the run stops "
+                "instead of starting from zero. Repair or remove the file."
+            ) from e
 
     def _load_best_val_loss(self, history):
         best = self._read_snapshot(self._best_snapshot_path())
@@ -135,24 +161,30 @@ class Trainer():
 
     def _load_metrics_history(self):
         csv_path, _ = self._metrics_paths()
-        try:
-            with fsspec.open(csv_path, "r", newline="") as f:
-                rows = list(csv.DictReader(f))
-        except FileNotFoundError:
-            return []
-
+        # same rule as for snapshots: no file means no history; a file that exists
+        # but cannot be read stops the run, so it is never overwritten
         def to_float(value):
             return float(value) if value not in (None, "") else None
 
-        return [
-            {
-                "epoch": int(row["epoch"]),
-                "train_loss": to_float(row.get("train_loss")),
-                "val_loss": to_float(row.get("val_loss")),
-                "lr": to_float(row.get("lr")),
-            }
-            for row in rows
-        ]
+        try:
+            with fsspec.open(csv_path, "r", newline="") as f:
+                rows = list(csv.DictReader(f))
+            return [
+                {
+                    "epoch": int(row["epoch"]),
+                    "train_loss": to_float(row.get("train_loss")),
+                    "val_loss": to_float(row.get("val_loss")),
+                    "lr": to_float(row.get("lr")),
+                }
+                for row in rows
+            ]
+        except FileNotFoundError:
+            return []
+        except Exception as e:
+            raise RuntimeError(
+                f"Cannot read metrics history {csv_path}: {e!r}. The file exists, so the "
+                "run stops instead of overwriting it. Repair or remove the file."
+            ) from e
 
     def _save_metrics(self):
         csv_path, png_path = self._metrics_paths()
@@ -255,9 +287,9 @@ class Trainer():
             scheduler_state=self.scheduler.state_dict() if self.scheduler is not None else None,
             val_loss=val_loss,
         )
-        # save the snapshot
+        # save the snapshot. atomic: a job killed here leaves the previous file whole
         snapshot = asdict(snapshot)
-        torch.save(snapshot, path)
+        atomic_torch_save(snapshot, path)
 
         #print log
         label = "Best snapshot" if path != self.config.snapshot_path else "Snapshot"
