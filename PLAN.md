@@ -62,8 +62,8 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 0.2 | Automatic tests in CI | push branch | DONE |
 | 0.3 | A failed job reports failure | cluster | REVIEW |
 | 0.4 | Safe snapshots | | DONE |
-| 0.5 | Code in a named package | | REVIEW |
-| 0.6 | Correct version limits | | TODO |
+| 0.5 | Code in a named package | | DONE |
+| 0.6 | Correct version limits | | REVIEW |
 | 0.7 | Settings for each node | cluster | TODO |
 | **G0** | **Gate: Phase 0 accepted; decisions D1, D2** | decide | TODO |
 | 1.1 | Library skeleton | | TODO |
@@ -869,3 +869,4 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-16 | 0.3 | The owner submitted the cluster check jobs, but after several weeks they have not started. The owner check is still open; the step stays `REVIEW`. | Move on to 0.4. |
 | 2026-12-16 | 0.4 | `metrics.csv` and `metrics.png` are still written directly to the final file (`_save_metrics`). A job killed during that write leaves a partial CSV. Since 0.4, the next run then stops with "Cannot read metrics history" instead of resuming. The step only asked for atomic snapshots. Not repaired. | |
 | 2026-12-16 | 0.5 | The step does not list `.github/workflows/ci.yml`, but CI installs only the dependencies (`uv pip install -r pyproject.toml`), so it could not import `example_project`. Added one line: `uv pip install --no-deps -e .`. | |
+| 2026-12-16 | 0.6 | Checked on 1 GPU (RTX A3000, driver 580, NCCL), 1 process: train 2 epochs, then resume to 3, with torch 2.13.0+cu130 (locked) and torch 2.7.1+cu128. Both ran on `cuda:0`, resumed at epoch 2, and wrote epochs 1,2,3. Multi-GPU and multi-node are still not verified. | |
