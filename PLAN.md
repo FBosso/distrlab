@@ -60,11 +60,11 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 |---|---|---|---|
 | 0.1 | Baseline and smoke test | approve tag | DONE |
 | 0.2 | Automatic tests in CI | push branch | DONE |
-| 0.3 | A failed job reports failure | cluster | REVIEW |
+| 0.3 | A failed job reports failure | cluster | DONE |
 | 0.4 | Safe snapshots | | DONE |
 | 0.5 | Code in a named package | | DONE |
 | 0.6 | Correct version limits | | DONE |
-| 0.7 | Settings for each node | cluster | REVIEW |
+| 0.7 | Settings for each node | cluster | DONE |
 | **G0** | **Gate: Phase 0 accepted; decisions D1, D2** | decide | TODO |
 | 1.1 | Library skeleton | | TODO |
 | 1.2 | Distributed setup in the library | | TODO |
@@ -873,3 +873,4 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-20 | 0.7 | On a Mac, training does not start: PyTorch selects `mps` also with `CUDA_VISIBLE_DEVICES=""`, and `mps` has no distributed backend (`No backend type associated with device type mps`). So `test_smoke.py` and `test_snapshots.py` fail there. Not repaired. | |
 | 2026-12-20 | 0.7 | On the same Mac, `torchrun --standalone` resolved the loopback address to an `ip6.arpa` name and timed out after 300 s. This is a property of the machine or network. Not repaired. | |
 | 2026-12-20 | 0.7 | The GPU count of a node comes from `nvidia-smi -L`, which ignores `CUDA_VISIBLE_DEVICES`. If PBS limits a job to some GPUs of a node only through that variable, the count is too high. Also, a job that mixes GPU nodes and CPU-only nodes would use two different backends; not tested, probably fails. | |
+| 2026-12-22 | 0.7 | On the cluster, PBS does not set `CUDA_VISIBLE_DEVICES` and `nvidia-smi` shows all 4 GPUs of a node, so a job that requests fewer uses all 4. Request whole nodes (`ngpus=4`). The default in the job script is now 4. | |

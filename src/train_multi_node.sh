@@ -3,7 +3,7 @@
 # setup -- these are just illustrative example values.
 #PBS -N multinode-training
 #PBS -q gpu
-#PBS -l select=2:ncpus=16:ngpus=8:mpiprocs=1
+#PBS -l select=2:ncpus=16:ngpus=4:mpiprocs=1
 #PBS -l place=scatter
 #PBS -l walltime=04:00:00
 #PBS -o src/hpc_logs/
