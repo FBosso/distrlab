@@ -2,12 +2,14 @@
 
 No PBS needed: stand-in `pbsdsh`, `torchrun`, `nvidia-smi` and `module` commands run the
 script on this machine. The job must exit with a failure when one node fails or when one
-node writes no status (P1).
+node writes no status (P1). Each node must count its own GPUs (P5), the port must depend
+on the job (P6) and the overrides must reach the program unchanged (P7).
 
 Run: uv run pytest -q tests/test_pbs_script.py
 """
 
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -37,13 +39,19 @@ rank=
 for arg in "$@"; do
     case "$arg" in --node_rank=*) rank=${arg#--node_rank=} ;; esac
 done
+printf '%s\\0' "$@" > "$STUB_ARGS_DIR/args_$rank"
 var=STUB_TORCHRUN_EXIT_$rank
 echo "stub torchrun on node $rank"
 exit "${!var:-0}"
 """
 
+# nvidia-smi -L: lists STUB_GPUS_<node> GPUs, default 1. With 0 it fails, like on a node
+# with no GPU or no driver.
 NVIDIA_SMI = """#!/bin/bash
-echo "GPU 0: stub"
+var=STUB_GPUS_${PBS_NODENUM:-0}
+count=${!var:-1}
+[ "$count" = 0 ] && { echo "No devices were found"; exit 6; }
+for ((g=0; g<count; g++)); do echo "GPU $g: stub"; done
 """
 
 MODULE = """#!/bin/bash
@@ -83,6 +91,7 @@ def cluster(tmp_path):
         "PBS_O_WORKDIR": str(workdir),
         "PBS_NODEFILE": str(nodefile),
         "run_dir": RUN_DIR,
+        "STUB_ARGS_DIR": str(tmp_path),
     }
     return workdir, env
 
@@ -124,3 +133,55 @@ def test_status_from_an_earlier_job_does_not_count(cluster):
         (workdir / RUN_DIR / f"node_{i}.exit").write_text("0\n")
     code, output = run_job(env, STUB_PBSDSH_SKIP="1")
     assert code != 0, output
+
+
+def torchrun_args(env, node):
+    text = (Path(env["STUB_ARGS_DIR"]) / f"args_{node}").read_text()
+    return text.split("\0")[:-1]
+
+
+@pytest.mark.parametrize("gpus, processes", [((4, 2), (4, 2)), ((0, 8), (1, 8))])
+def test_each_node_counts_its_own_gpus(cluster, gpus, processes):
+    _, env = cluster
+    code, output = run_job(env, STUB_GPUS_0=str(gpus[0]), STUB_GPUS_1=str(gpus[1]))
+    assert code == 0, output
+    for node, expected in enumerate(processes):
+        assert f"--nproc_per_node={expected}" in torchrun_args(env, node), output
+
+
+@pytest.mark.parametrize("extra, port", [
+    ({"PBS_JOBID": "1234.server"}, 21234),
+    ({"PBS_JOBID": "123456.server"}, 23456),
+    ({"PBS_JOBID": "0099[3].server"}, 20099),
+    ({"PBS_JOBID": "1234.server", "master_port": "12345"}, 12345),
+])
+def test_master_port(cluster, extra, port):
+    _, env = cluster
+    code, output = run_job(env, **extra)
+    assert code == 0, output
+    for node in range(len(NODES)):
+        assert f"--master_port={port}" in torchrun_args(env, node), output
+
+
+def test_overrides_reach_the_program_unchanged(cluster):
+    _, env = cluster
+    # a space, both quotes, and text that a second shell parse would expand or run
+    overrides = ["+note=\"it's a test\"", "+ref=${n_embd}", "+cmd=$(exit 1); *"]
+    code, output = run_job(env, hydra_overrides=shlex.join(overrides))
+    assert code == 0, output
+    for node in range(len(NODES)):
+        assert torchrun_args(env, node)[-len(overrides):] == overrides, output
+
+
+def test_overrides_with_an_open_quote_fail(cluster):
+    _, env = cluster
+    code, output = run_job(env, hydra_overrides="+note='open")
+    assert code != 0, output
+
+
+def test_overrides_are_not_expanded_on_the_node(cluster):
+    # no inner quotes: a Hydra interpolation must not be read as a shell variable
+    _, env = cluster
+    code, output = run_job(env, hydra_overrides="+ref=${n_embd} +home=$HOME;true")
+    assert code == 0, output
+    assert torchrun_args(env, 0)[-2:] == ["+ref=${n_embd}", "+home=$HOME;true"], output
