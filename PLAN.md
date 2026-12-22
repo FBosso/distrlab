@@ -65,7 +65,7 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 0.5 | Code in a named package | | DONE |
 | 0.6 | Correct version limits | | DONE |
 | 0.7 | Settings for each node | cluster | DONE |
-| **G0** | **Gate: Phase 0 accepted; decisions D1, D2** | decide | TODO |
+| **G0** | **Gate: Phase 0 accepted; decisions D1, D2** | decide | DONE |
 | 1.1 | Library skeleton | | TODO |
 | 1.2 | Distributed setup in the library | | TODO |
 | 1.3 | Task interface and training loop | | TODO |
@@ -160,7 +160,8 @@ Command for the owner at gate G1 (it only reads data; remove user and host names
 
 Made: native PyTorch behind a backend interface. PBS Professional / OpenPBS syntax; Torque is out of scope.
 
-Open (the recommendation is not yet a decision):
+D1 and D2 were decided by the owner on 2026-12-22, as recommended. For the others, the
+recommendation is not yet a decision:
 
 | ID | Question | Recommendation | Ask before |
 |---|---|---|---|
