@@ -66,7 +66,7 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 0.6 | Correct version limits | | DONE |
 | 0.7 | Settings for each node | cluster | DONE |
 | **G0** | **Gate: Phase 0 accepted; decisions D1, D2** | decide | DONE |
-| 1.1 | Library skeleton | | TODO |
+| 1.1 | Library skeleton | | REVIEW |
 | 1.2 | Distributed setup in the library | | TODO |
 | 1.3 | Task interface and training loop | | TODO |
 | 1.4 | Distributed checkpoints | answer question | TODO |
@@ -875,3 +875,4 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-20 | 0.7 | On the same Mac, `torchrun --standalone` resolved the loopback address to an `ip6.arpa` name and timed out after 300 s. This is a property of the machine or network. Not repaired. | |
 | 2026-12-20 | 0.7 | The GPU count of a node comes from `nvidia-smi -L`, which ignores `CUDA_VISIBLE_DEVICES`. If PBS limits a job to some GPUs of a node only through that variable, the count is too high. Also, a job that mixes GPU nodes and CPU-only nodes would use two different backends; not tested, probably fails. | |
 | 2026-12-22 | 0.7 | On the cluster, PBS does not set `CUDA_VISIBLE_DEVICES` and `nvidia-smi` shows all 4 GPUs of a node, so a job that requests fewer uses all 4. Request whole nodes (`ngpus=4`). The default in the job script is now 4. | |
+| 2026-12-22 | 1.1 | The template is now `examples/basic/`, with its own lock file and an editable path to `distrlab` (not a uv workspace, so `.venv` stays next to the job script). Existing clones, also on the cluster, must run `uv sync` in that folder and submit jobs from it. Tests run with `uv run --project examples/basic pytest -q`. | |

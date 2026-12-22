@@ -1,6 +1,6 @@
 """Smoke test: the template trains end to end on CPU with 1 and with 2 processes.
 
-Run: uv run pytest -q
+Run: uv run --project examples/basic pytest -q
 
 Baseline for later steps: it proves the present behaviour, so a later change that
 breaks training, the snapshots or the metrics CSV shows up here.
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "basic"
 MAX_EPOCHS = 2
 
 
@@ -32,7 +32,7 @@ def test_train_two_epochs(tmp_path, nproc):
         f"hydra.run.dir={run_dir}",
     ]
     result = subprocess.run(
-        cmd, cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=600,
+        cmd, cwd=EXAMPLE, env=env, capture_output=True, text=True, timeout=600,
     )
     output = f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
 

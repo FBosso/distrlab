@@ -1,0 +1,27 @@
+[project]
+name = "example-project"
+version = "0.1.0"
+description = "Template for experimenting locally and scaling to an HPC cluster with the same PyTorch DDP training stack."
+requires-python = ">=3.11,<3.14" # hydra-core's argparse setup breaks on 3.14 (as of hydra-core 1.3.2)
+dependencies = [
+    "distrlab[torch]",
+    "hydra-core>=1.3,<1.4",
+    "omegaconf>=2.3",
+    "fsspec>=2024.6",
+    "matplotlib>=3.9",
+]
+
+[tool.uv.sources]
+distrlab = { path = "../..", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/example_project"]

@@ -18,7 +18,10 @@ own model and data. The plumbing around it doesn't change.
 
 ## Quickstart
 
+The template is the project in `examples/basic/`. Run all the commands below from that folder.
+
 ```bash
+cd examples/basic
 uv sync
 uv run torchrun --standalone --nproc_per_node=1 -m example_project.main
 ```
@@ -28,12 +31,19 @@ resumable `metrics.csv`/`metrics.png`, and logs under `outputs/example/<timestam
 
 ## Structure
 
+The repository holds the `distrlab` package (`src/distrlab/`, still empty; torch comes with the
+extra `distrlab[torch]`), its tests (`tests/`) and the template (`examples/basic/`), which
+depends on the package through an editable path. Run the tests from the repository root with
+`uv run --project examples/basic pytest -q`.
+
+Inside `examples/basic/`:
+
 - `config/`: Hydra config tree. `config.yaml` sets defaults + trainer params.
   `config/experiment/*.yaml` selects a full experiment (which model components, dataset,
   loss, optimizer); `config/component/*/` holds the swappable pieces each experiment
   picks from. See `config/experiment/example.yaml` for the pattern.
 - `src/`: the job script, and the code in the package `src/example_project/`. See
-  `src/README.md`. Start the code as a module (`-m example_project.main`), not as a file.
+  `examples/basic/src/README.md`. Start the code as a module (`-m example_project.main`), not as a file.
 
 ## Running it
 

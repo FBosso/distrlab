@@ -21,13 +21,14 @@ jobs:
       - name: Install (CPU torch, locked versions)
         run: |
           uv venv
-          uv export --frozen --no-hashes --no-annotate --no-emit-project --group dev \
+          uv export --project examples/basic --frozen --no-hashes --no-annotate \
+            --no-emit-project --no-emit-package distrlab --group dev \
             --format requirements.txt -o "$RUNNER_TEMP/constraints.txt"
-          uv pip install -r pyproject.toml --group dev \
+          uv pip install -r examples/basic/pyproject.toml --group examples/basic/pyproject.toml:dev \
             -c "$RUNNER_TEMP/constraints.txt" --torch-backend cpu
-          # the code is the package example_project: install it, without its
-          # dependencies (they are installed above)
-          uv pip install --no-deps -e .
+          # install the two local packages, distrlab and example_project, without
+          # their dependencies (they are installed above)
+          uv pip install --no-deps -e . -e examples/basic
 
       - name: Tests
         run: uv run --no-sync pytest -q

@@ -1,6 +1,6 @@
 """Snapshots and metrics history: a damaged file stops the run, a good one resumes it.
 
-Run: uv run pytest -q tests/test_snapshots.py
+Run: uv run --project examples/basic pytest -q tests/test_snapshots.py
 
 Rule (step 0.4, P2 and P8): no file means start from zero; a file that exists but
 cannot be read stops the run with an error that names the file, and leaves the
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 import torch
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "basic"
 
 
 def train(run_dir, max_epochs):
@@ -31,7 +31,7 @@ def train(run_dir, max_epochs):
         f"hydra.run.dir={run_dir}",
     ]
     result = subprocess.run(
-        cmd, cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=600,
+        cmd, cwd=EXAMPLE, env=env, capture_output=True, text=True, timeout=600,
     )
     return result, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
 
