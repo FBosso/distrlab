@@ -1,4 +1,4 @@
-_target_: models.component_3.decoder.Decoder
+_target_: example_project.models.component_3.decoder.Decoder
 targets: ${targets}
 n_embd: ${n_embd}
 horizon: ${horizon}

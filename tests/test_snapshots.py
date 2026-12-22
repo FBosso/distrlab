@@ -18,7 +18,6 @@ import pytest
 import torch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / "src"))
 
 
 def train(run_dir, max_epochs):
@@ -27,7 +26,7 @@ def train(run_dir, max_epochs):
     cmd = [
         sys.executable, "-m", "torch.distributed.run",
         "--standalone", "--nproc_per_node=1",
-        "src/main.py",
+        "-m", "example_project.main",
         f"trainer_config.max_epochs={max_epochs}",
         f"hydra.run.dir={run_dir}",
     ]
@@ -97,7 +96,7 @@ def test_good_snapshot_continues_at_next_epoch(run_dir):
 
 
 def test_atomic_save_keeps_old_file_when_save_fails(tmp_path, monkeypatch):
-    from trainer import atomic_torch_save
+    from example_project.trainer import atomic_torch_save
 
     path = tmp_path / "snapshot.pt"
     atomic_torch_save({"epoch": 1}, path)
@@ -117,7 +116,7 @@ def test_atomic_save_keeps_old_file_when_save_fails(tmp_path, monkeypatch):
 
 
 def test_atomic_save_replaces_file(tmp_path):
-    from trainer import atomic_torch_save
+    from example_project.trainer import atomic_torch_save
 
     path = tmp_path / "snapshot.pt"
     atomic_torch_save({"epoch": 1}, path)

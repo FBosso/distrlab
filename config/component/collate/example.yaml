@@ -1,4 +1,4 @@
-_target_: datasets.collate.collate_function.CollateFn
+_target_: example_project.datasets.collate.collate_function.CollateFn
 features: ${features}
 targets: ${targets}
 inp_seq_len: ${inp_seq_len}

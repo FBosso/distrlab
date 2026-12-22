@@ -3,7 +3,7 @@
 # setup -- these are just illustrative example values.
 #PBS -N multinode-training
 #PBS -q gpu
-#PBS -l select=2:ncpus=16:ngpus=8:mpiprocs=1
+#PBS -l select=2:ncpus=16:ngpus=4:mpiprocs=1
 #PBS -l place=scatter
 #PBS -l walltime=04:00:00
 #PBS -o src/hpc_logs/
@@ -25,10 +25,15 @@ echo "========================"
 nodes=($(sort -u "$PBS_NODEFILE"))
 NNODES=${#nodes[@]}
 MASTER_ADDR=${nodes[0]}
-MASTER_PORT=29500
+# A port for each job, 20000 to 39999, so two jobs that share a node do not collide. It
+# comes from the number at the start of PBS_JOBID. To set it: qsub -v master_port=<port>
+job_number=${PBS_JOBID:-0}
+job_number=${job_number%%[!0-9]*}
+MASTER_PORT=${master_port:-$((20000 + 10#${job_number:-0} % 20000))}
 
 echo "Master node : $MASTER_ADDR"
 echo "Num nodes   : $NNODES"
+echo "Master port : $MASTER_PORT"
 
 # Every rank on every node runs its own `hydra.main`, so the run directory
 # (and therefore the snapshot path, which is derived from it) must be fixed
@@ -49,52 +54,74 @@ rm -f "$RUN_DIR"/node_*.exit
 # Extra Hydra overrides layered on top of whatever `experiment` selects (epoch count,
 # dataset stride, LR, ...), e.g.:
 #   qsub -v experiment=example,hydra_overrides="trainer_config.max_epochs=25" src/train_multi_node.sh
+# Words are split and unquoted as in a shell, but nothing is expanded or run.
+# `qsub -v` splits its list at commas, so a value here cannot contain a comma.
 HYDRA_OVERRIDES=${hydra_overrides:-}
 echo "Overrides   : $HYDRA_OVERRIDES"
-
-# Detect GPUs per node
-GPUS_PER_NODE=$(nvidia-smi -L | wc -l)
-echo "GPUs/node   : $GPUS_PER_NODE"
 
 export LOGLEVEL=INFO
 export NCCL_DEBUG=INFO
 
+# The command for the nodes goes into a script file, so that no value is parsed by a
+# second shell: printf %q and shlex.quote write each one as a literal.
+QUOTED_OVERRIDES=$(python -c 'import shlex, sys
+print(" ".join(map(shlex.quote, shlex.split(sys.argv[1]))))' "$HYDRA_OVERRIDES")
+NODE_SCRIPT="$RUN_DIR/node.sh"
+[[ $NODE_SCRIPT == /* ]] || NODE_SCRIPT="$PBS_O_WORKDIR/$NODE_SCRIPT"
+
+{
+    echo '#!/bin/bash'
+    for name in PBS_O_WORKDIR NNODES MASTER_ADDR MASTER_PORT EXPERIMENT RUN_DIR; do
+        printf '%s=%q\n' "$name" "${!name}"
+    done
+    echo "OVERRIDES=($QUOTED_OVERRIDES)"
+    cat <<'NODE'
+set -e
+
+node=$1
+cd "$PBS_O_WORKDIR"
+
+# EDIT ME: module name/version is specific to your cluster.
+module load cuda12.9/toolkit/12.9
+source "$PBS_O_WORKDIR/.venv/bin/activate"
+
+export LOGLEVEL=INFO
+export NCCL_DEBUG=INFO
+
+# each node counts its own GPUs. A node with none starts 1 CPU process
+gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU ') || true
+nproc=$((gpus > 0 ? gpus : 1))
+
+echo =========================
+echo "HOST=$(hostname)"
+echo "NODE_RANK=$PBS_NODENUM"
+echo "GPUS=$gpus"
+echo "PROCESSES=$nproc"
+echo "MASTER_ADDR=$MASTER_ADDR"
+echo "MASTER_PORT=$MASTER_PORT"
+echo =========================
+
+# capture the exit code, so that set -e cannot skip writing it
+rc=0
+torchrun \
+    --nnodes="$NNODES" \
+    --node_rank="$PBS_NODENUM" \
+    --nproc_per_node="$nproc" \
+    --master_addr="$MASTER_ADDR" \
+    --master_port="$MASTER_PORT" \
+    -m example_project.main \
+    "experiment=$EXPERIMENT" \
+    "hydra.run.dir=$RUN_DIR" \
+    ${OVERRIDES[@]+"${OVERRIDES[@]}"} || rc=$?
+echo "$rc" > "$RUN_DIR/node_$node.exit"
+exit "$rc"
+NODE
+} > "$NODE_SCRIPT"
+
 # Launch one torchrun per node
 pids=()
 for ((i=0; i<NNODES; i++)); do
-    pbsdsh -n "$i" -- bash -lc "
-        set -e
-
-        cd '$PBS_O_WORKDIR'
-
-        module load cuda12.9/toolkit/12.9
-        source '$PBS_O_WORKDIR/.venv/bin/activate'
-
-        export LOGLEVEL=INFO
-        export NCCL_DEBUG=INFO
-
-        echo =========================
-        echo HOST=\$(hostname)
-        echo NODE_RANK=\$PBS_NODENUM
-        echo MASTER_ADDR=$MASTER_ADDR
-        echo MASTER_PORT=$MASTER_PORT
-        echo ==========================
-
-        # capture the exit code, so that set -e cannot skip writing it
-        rc=0
-        torchrun \
-            --nnodes=$NNODES \
-            --node_rank=\$PBS_NODENUM \
-            --nproc_per_node=$GPUS_PER_NODE \
-            --master_addr=$MASTER_ADDR \
-            --master_port=$MASTER_PORT \
-            src/main.py \
-            experiment=$EXPERIMENT \
-            hydra.run.dir=$RUN_DIR \
-            $HYDRA_OVERRIDES || rc=\$?
-        echo \$rc > '$RUN_DIR/node_$i.exit'
-        exit \$rc
-    " &
+    pbsdsh -n "$i" -- bash -l "$NODE_SCRIPT" "$i" &
     pids+=($!)
 done
 

@@ -27,7 +27,7 @@ def test_train_two_epochs(tmp_path, nproc):
     cmd = [
         sys.executable, "-m", "torch.distributed.run",
         "--standalone", f"--nproc_per_node={nproc}",
-        "src/main.py",
+        "-m", "example_project.main",
         f"trainer_config.max_epochs={MAX_EPOCHS}",
         f"hydra.run.dir={run_dir}",
     ]

@@ -1,4 +1,4 @@
-_target_: datasets.mock.MockDataset
+_target_: example_project.datasets.mock.MockDataset
 features: ${features}
 targets: ${targets}
 inp_seq_len: ${inp_seq_len}

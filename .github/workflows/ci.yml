@@ -25,6 +25,9 @@ jobs:
             --format requirements.txt -o "$RUNNER_TEMP/constraints.txt"
           uv pip install -r pyproject.toml --group dev \
             -c "$RUNNER_TEMP/constraints.txt" --torch-backend cpu
+          # the code is the package example_project: install it, without its
+          # dependencies (they are installed above)
+          uv pip install --no-deps -e .
 
       - name: Tests
         run: uv run --no-sync pytest -q
