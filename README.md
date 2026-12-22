@@ -48,6 +48,14 @@ qsub -v experiment=<name>,hydra_overrides="trainer_config.max_epochs=25" src/tra
 ```
 Edit the lines marked `EDIT ME` (queue, resources, module names) for your cluster first.
 
+Each node starts one process for each of its GPUs, or one CPU process if it has none. The
+rendezvous port comes from the job number (20000 to 39999); set another one with
+`-v master_port=<port>`.
+
+`hydra_overrides` is split into words with shell quoting rules, and nothing in it is
+expanded. `qsub -v` splits its list at commas, so an override with a comma (for example a
+list, `[1,2]`) cannot be passed this way: put it in an experiment config.
+
 
 ## Adapting this to your own project
 
