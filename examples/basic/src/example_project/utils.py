@@ -2,8 +2,6 @@ from dataclasses import dataclass
 from typing import Optional, Any, Dict
 from collections import OrderedDict
 import torch
-from torch.distributed import init_process_group
-import os
 from example_project.models.model import Model
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
@@ -28,24 +26,6 @@ class Snapshot:
 
 
 #main imported functions
-def get_device(rank):
-    acc = torch.accelerator.current_accelerator(check_available=True)
-    return torch.device(f"{acc.type}:{rank}") if acc is not None else torch.device("cpu")
-
-def ddp_setup():
-    rank = int(os.environ["LOCAL_RANK"])
-
-    #code for device and backend agnostic execution
-    device = get_device(rank)
-    backend = torch.distributed.get_default_backend_for_device(device)
-    # init_process_group's device_id must be an accelerator device with an index. CPU
-    # takes none
-    if device.type == "cpu":
-        init_process_group(backend=backend)
-    else:
-        torch.accelerator.set_device_index(rank)
-        init_process_group(backend=backend, device_id=device)
-
 def get_train_objs(cfg):
 
     #components

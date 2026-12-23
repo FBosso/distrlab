@@ -31,7 +31,7 @@ resumable `metrics.csv`/`metrics.png`, and logs under `outputs/example/<timestam
 
 ## Structure
 
-The repository holds the `distrlab` package (`src/distrlab/`, still empty; torch comes with the
+The repository holds the `distrlab` package (`src/distrlab/`: device selection and process group setup; torch comes with the
 extra `distrlab[torch]`), its tests (`tests/`) and the template (`examples/basic/`), which
 depends on the package through an editable path. Run the tests from the repository root with
 `uv run --project examples/basic pytest -q`.

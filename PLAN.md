@@ -66,8 +66,8 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 0.6 | Correct version limits | | DONE |
 | 0.7 | Settings for each node | cluster | DONE |
 | **G0** | **Gate: Phase 0 accepted; decisions D1, D2** | decide | DONE |
-| 1.1 | Library skeleton | | REVIEW |
-| 1.2 | Distributed setup in the library | | TODO |
+| 1.1 | Library skeleton | | DONE |
+| 1.2 | Distributed setup in the library | | REVIEW |
 | 1.3 | Task interface and training loop | | TODO |
 | 1.4 | Distributed checkpoints | answer question | TODO |
 | 1.5 | `single` strategy and `distrlab run` | | TODO |

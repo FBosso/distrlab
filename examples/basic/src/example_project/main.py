@@ -1,6 +1,5 @@
 import hydra
-from torch.distributed import destroy_process_group
-from example_project.utils import ddp_setup
+from distrlab.backends.torch import ddp_cleanup, ddp_setup
 from omegaconf import DictConfig
 from example_project.utils import TrainerConfig, get_train_objs
 from example_project.trainer import Trainer
@@ -22,7 +21,7 @@ def main(cfg: DictConfig):
         )
         trainer.train()
     finally:
-        destroy_process_group()
+        ddp_cleanup()
 
 if __name__=="__main__":
     main()

@@ -7,7 +7,8 @@ import matplotlib
 import matplotlib.pyplot as plt
 
 import torch
-from example_project.utils import TrainerConfig, Snapshot, get_device
+from distrlab.backends.torch import get_device
+from example_project.utils import TrainerConfig, Snapshot
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import Dataset, DataLoader
