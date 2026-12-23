@@ -8,13 +8,33 @@ import matplotlib.pyplot as plt
 
 import torch
 from distrlab.backends.torch import get_device
-from example_project.utils import TrainerConfig, Snapshot
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import Dataset, DataLoader
 from torch.utils.data.distributed import DistributedSampler
 import fsspec
-from dataclasses import asdict
+from collections import OrderedDict
+from dataclasses import asdict, dataclass
+from typing import Any, Dict, Optional
+
+
+@dataclass
+class TrainerConfig:
+    max_epochs: int = None
+    batch_size: int = None
+    data_loader_workers: int = None
+    snapshot_path: Optional[str] = None
+    save_every: int = None
+    seed: Optional[int] = None
+
+
+@dataclass
+class Snapshot:
+    model_state: "OrderedDict[str, torch.Tensor]"
+    optimizer_state: Dict[str, Any]
+    finished_epoch: int
+    scheduler_state: Optional[Dict[str, Any]] = None
+    val_loss: Optional[float] = None
 
 
 def atomic_torch_save(obj, path):
@@ -42,15 +62,15 @@ class Trainer():
     def __init__(
             self,
             trainer_config: TrainerConfig,
+            task,
             model,
-            optimizer,
-            loss_fn,
+            build_optimizer,
             train_dataset,
             val_dataset=None,
             collate_fn=None,
-            scheduler=None,
     ):
         self.config = trainer_config
+        self.task = task
         self.collate_fn = collate_fn
 
         # set torchrun vars
@@ -66,20 +86,22 @@ class Trainer():
         self.train_loader = self._prepare_dataloader(train_dataset)
         self.val_loader = self._prepare_dataloader(val_dataset, train=False) if val_dataset else None
 
-        # init train state
+        # init train state. The order matters: model, then strategy (DDP), optimizer,
+        # scheduler and checkpoint. A sharding strategy (FSDP) needs this order.
         self.epochs_run = 0
-        self.model = model.to(self.device)
-        self.optimizer = optimizer
-        self.scheduler = scheduler
+        model = model.to(self.device)
+        # device_ids must be None for CPU, [index] for an accelerator device
+        device_ids = None if self.device.type == "cpu" else [self.local_rank]
+        self.model = DDP(model, device_ids=device_ids)
+        self.optimizer, self.scheduler = build_optimizer(self.model.module)
         self.save_every = self.config.save_every
-        self.loss_fn = loss_fn
 
         # snapshot to resume training
         if self.config.snapshot_path is None:
             self.config.snapshot_path = "snapshot.pt"
         # if present, load it
         self._load_snapshot()
-        
+
         history = self._load_metrics_history()
 
         # best val_loss seen so far (see train()'s best_snapshot.pt save below).
@@ -93,14 +115,10 @@ class Trainer():
 
         # let process wait till all are ready to run
         dist.barrier()
-        # wrap model with DDP. device_ids must be None for CPU, [index] for an
-        # accelerator device
-        device_ids = None if self.device.type == "cpu" else [self.local_rank]
-        self.model = DDP(self.model, device_ids=device_ids)
 
     def _prepare_dataloader(self, dataset: Dataset, train: bool = True):
         if train:
-            sampler = DistributedSampler(dataset)
+            sampler = DistributedSampler(dataset, seed=self.config.seed or 0)
         else:
             # each sample exactly once, in order. DistributedSampler would shuffle by
             # default and repeat samples to give all ranks the same count
@@ -147,7 +165,7 @@ class Trainer():
 
         # extract needed items from snapshot
         snapshot = Snapshot(**snapshot_data)
-        self.model.load_state_dict(snapshot.model_state)
+        self.model.module.load_state_dict(snapshot.model_state)
         self.optimizer.load_state_dict(snapshot.optimizer_state)
         self.epochs_run = snapshot.finished_epoch
         if self.scheduler is not None and snapshot.scheduler_state is not None:
@@ -222,16 +240,20 @@ class Trainer():
         # leaving non-tensor entries (e.g. None for an absent modality) untouched
         if torch.is_tensor(obj):
             return obj.to(self.device, non_blocking=True)
+        if isinstance(obj, tuple) and hasattr(obj, "_fields"):  # namedtuple
+            return type(obj)(*(self._move_to_device(item) for item in obj))
         if isinstance(obj, (list, tuple)):
             return type(obj)(self._move_to_device(item) for item in obj)
         if isinstance(obj, dict):
             return {key: self._move_to_device(value) for key, value in obj.items()}
         return obj
 
-    def _run_batch(self, model, x, y, train: bool = True):
+    def _run_batch(self, model, batch, train: bool = True):
         with torch.set_grad_enabled(train):
-            pred = model(x)
-            loss = self.loss_fn(pred, y)
+            if train:
+                loss = self.task.training_step(model, batch)
+            else:
+                loss = self.task.validation_step(model, batch)["loss"]
 
         if train:
             self.optimizer.zero_grad()
@@ -255,10 +277,8 @@ class Trainer():
 
         total_loss, total_weight = 0.0, 0
         remaining = len(dataloader.sampler)
-        for x, y in dataloader:
-            x = self._move_to_device(x)
-            y = self._move_to_device(y)
-            loss = self._run_batch(model, x, y, train=train)
+        for batch in dataloader:
+            loss = self._run_batch(model, self._move_to_device(batch), train=train)
             # train: every batch weighs the same. eval: weigh by number of samples, so
             # a smaller last batch doesn't count as much as a full one
             weight = 1 if train else min(dataloader.batch_size, remaining)

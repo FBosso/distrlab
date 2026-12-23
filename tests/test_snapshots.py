@@ -96,7 +96,7 @@ def test_good_snapshot_continues_at_next_epoch(run_dir):
 
 
 def test_atomic_save_keeps_old_file_when_save_fails(tmp_path, monkeypatch):
-    from example_project.trainer import atomic_torch_save
+    from distrlab.engine import atomic_torch_save
 
     path = tmp_path / "snapshot.pt"
     atomic_torch_save({"epoch": 1}, path)
@@ -116,7 +116,7 @@ def test_atomic_save_keeps_old_file_when_save_fails(tmp_path, monkeypatch):
 
 
 def test_atomic_save_replaces_file(tmp_path):
-    from example_project.trainer import atomic_torch_save
+    from distrlab.engine import atomic_torch_save
 
     path = tmp_path / "snapshot.pt"
     atomic_torch_save({"epoch": 1}, path)

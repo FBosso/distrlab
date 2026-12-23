@@ -9,6 +9,7 @@ trainer_config:
   data_loader_workers: 4
   snapshot_path: ${hydra:runtime.output_dir}/snapshot.pt
   save_every: 1
+  seed: null  # set an integer to repeat a run
 
 #to create a new folder in outputs/ for each experiment run
 hydra:

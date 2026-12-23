@@ -7,7 +7,7 @@ across hundreds of GPUs without wiring anything yourself.
 You write the code for your architecture, drop it in the right place, and pair it with a
 config file per component. That's it, you're ready to scale. Want to swap a backbone for
 a benchmark, or go from "an idea on my laptop" to a DDP run on an HPC cluster? Thanks to
-Hydra, that's just a config change: one `Trainer` (`src/example_project/trainer.py`),
+Hydra, that's just a config change: one training loop (`distrlab.engine`),
 one config tree, and the same `example_project.main` drive every launch path, local or PBS/torchrun on HPC. 
 Interrupted runs resume automatically too: model, optimizer, and scheduler state are 
 checkpointed regularly by design.
@@ -31,7 +31,7 @@ resumable `metrics.csv`/`metrics.png`, and logs under `outputs/example/<timestam
 
 ## Structure
 
-The repository holds the `distrlab` package (`src/distrlab/`: device selection and process group setup; torch comes with the
+The repository holds the `distrlab` package (`src/distrlab/`: distributed setup and the training loop; torch comes with the
 extra `distrlab[torch]`), its tests (`tests/`) and the template (`examples/basic/`), which
 depends on the package through an editable path. Run the tests from the repository root with
 `uv run --project examples/basic pytest -q`.
@@ -78,7 +78,8 @@ list, `[1,2]`) cannot be passed this way: put it in an experiment config.
    doesn't fit.
 3. Make a new `config/experiment/*.yaml` referencing your components, and make it the default
    in `config/config.yaml`.
-4. Everything else (`Trainer`, `main.py`, the launch scripts) should keep working
+4. Point `task.py` at your model. Override its other methods only if your training step, data
+   or loss differ from the defaults. Everything else (the loop, `main.py`, the launch scripts) should keep working
    unmodified.
 
 ## Citation
