@@ -26,7 +26,7 @@ uv sync
 uv run torchrun --standalone --nproc_per_node=1 -m example_project.main
 ```
 
-Trains the example model for a few epochs on synthetic data, writing a snapshot, a
+Trains the example model for a few epochs on synthetic data, writing checkpoints, a
 resumable `metrics.csv`/`metrics.png`, and logs under `outputs/example/<timestamp>/`.
 
 ## Structure
@@ -66,6 +66,16 @@ rendezvous port comes from the job number (20000 to 39999); set another one with
 expanded. `qsub -v` splits its list at commas, so an override with a comma (for example a
 list, `[1,2]`) cannot be passed this way: put it in an experiment config.
 
+
+## Checkpoints and resume
+
+Each run keeps its checkpoints in `<run dir>/checkpoints/`: `latest` names the one to resume
+from (saved every `save_every` epochs), `best` the one with the lowest validation loss. The
+last `keep_last` checkpoints and the best one are kept. To resume, start again with
+`hydra.run.dir=<run dir>` (on the cluster, `-v run_dir=<run dir>`); the number of processes
+may differ. The run directory must be a local path that all nodes share.
+
+Runs saved by earlier versions as `snapshot.pt` cannot be resumed with this version.
 
 ## Adapting this to your own project
 

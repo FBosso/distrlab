@@ -7,8 +7,9 @@ trainer_config:
   max_epochs: 10
   batch_size: 32
   data_loader_workers: 4
-  snapshot_path: ${hydra:runtime.output_dir}/snapshot.pt
-  save_every: 1
+  checkpoint_dir: ${hydra:runtime.output_dir}/checkpoints
+  save_every: 1  # epochs between the checkpoints that a run resumes from
+  keep_last: 3  # older checkpoints are removed; the best one is always kept
   seed: null  # set an integer to repeat a run
 
 #to create a new folder in outputs/ for each experiment run

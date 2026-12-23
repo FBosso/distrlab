@@ -3,7 +3,7 @@
 Run: uv run --project examples/basic pytest -q
 
 Baseline for later steps: it proves the present behaviour, so a later change that
-breaks training, the snapshots or the metrics CSV shows up here.
+breaks training, the checkpoints or the metrics CSV shows up here.
 """
 
 import csv
@@ -37,7 +37,7 @@ def test_train_two_epochs(tmp_path, nproc):
     output = f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
 
     assert result.returncode == 0, output
-    for name in ("snapshot.pt", "best_snapshot.pt", "metrics.csv"):
+    for name in ("checkpoints/latest", "checkpoints/best", "metrics.csv"):
         assert (run_dir / name).is_file(), f"{name} missing\n{output}"
 
     with open(run_dir / "metrics.csv", newline="") as f:

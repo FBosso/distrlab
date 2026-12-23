@@ -36,7 +36,7 @@ echo "Num nodes   : $NNODES"
 echo "Master port : $MASTER_PORT"
 
 # Every rank on every node runs its own `hydra.main`, so the run directory
-# (and therefore the snapshot path, which is derived from it) must be fixed
+# (and therefore the checkpoint folder, which is derived from it) must be fixed
 # once here and passed down explicitly -- letting each process resolve
 # Hydra's `now:` timestamp independently risks different nodes disagreeing
 # on the directory. Pass run_dir=<existing outputs/... dir> via `qsub -v` to
