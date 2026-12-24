@@ -70,8 +70,8 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 1.2 | Distributed setup in the library | | DONE |
 | 1.3 | Task interface and training loop | | DONE |
 | 1.4 | Distributed checkpoints | answer question | DONE |
-| 1.5 | `single` strategy and `distrlab run` | | REVIEW |
-| 1.6 | First release | publish | TODO |
+| 1.5 | `single` strategy and `distrlab run` | | DONE |
+| 1.6 | First release | publish | REVIEW |
 | **G1** | **Gate: Phase 1 accepted; owner supplies `pbs_info.txt`** | supply file | TODO |
 | 2.1 | Cluster files and profiles | review names | TODO |
 | 2.2 | PBS script generation (dry run) | read script | TODO |
@@ -879,3 +879,5 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-23 | 1.3 | `validation_step` returns a dict, but the engine uses only its `loss`: other metrics are ignored, because `metrics.csv` has fixed columns. With `seed` set, every rank seeds the same way, so ranks draw the same dropout masks. Not repaired. | |
 | 2026-12-23 | 1.4 | Owner: old `snapshot.pt` files need not stay loadable. Checkpoints are local paths only, for load and save (P9). With another number of processes, the random state is not restored. | |
 | 2026-12-24 | 1.5 | `distrlab run` reads the module to start from `[tool.distrlab] module` in the project's `pyproject.toml` (the design does not say how). With 1 process it sets `trainer_config.strategy=single` unless an override asks for `ddp`, also if the config file says `ddp`. | |
+| 2026-12-24 | 1.6 | The example finds `config/` through a path relative to `main.py`, so it works only from an editable install (`uv sync`). A regular `pip install` of the example fails with "Primary config directory not found". Not repaired; it matters for generated projects (step 3.1). | |
+| 2026-12-24 | 1.6 | A new install of `distrlab[torch]` takes the newest PyTorch (2.16.0 today, no upper limit). All tests pass with it on CPU. | |

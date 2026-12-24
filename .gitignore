@@ -1,4 +1,5 @@
 .venv
+dist/
 outputs/
 local_outputs/
 pipeline.yaml

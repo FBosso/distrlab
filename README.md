@@ -1,27 +1,29 @@
 # distrlab
 
-**Distributed Training Lab (DisTrLab)** is an open-source, Hydra-based experimentation
-template. Pull it and get straight to your experiments, with a clear path to scaling them
-across hundreds of GPUs without wiring anything yourself.
+**Distributed Training Lab (DisTrLab)** runs the same PyTorch training on your machine and
+on an HPC cluster. The `distrlab` package holds the training loop: distributed setup,
+checkpoints, resume and metrics. Your project holds the model, the data and the loss, with
+[Hydra](https://hydra.cc) config files.
 
-You write the code for your architecture, drop it in the right place, and pair it with a
-config file per component. That's it, you're ready to scale. Want to swap a backbone for
-a benchmark, or go from "an idea on my laptop" to a DDP run on an HPC cluster? Thanks to
-Hydra, that's just a config change: one training loop (`distrlab.engine`),
-one config tree, and the same `example_project.main` drive every launch path, local or PBS/torchrun on HPC. 
-Interrupted runs resume automatically too: model, optimizer, and scheduler state are 
-checkpointed regularly by design.
+This is an early release. It comes with an example project (encoder -> latent -> decoder on
+synthetic data) that you copy and change. A command that creates new projects is planned.
 
-Ships with a minimal, synthetic-data example (encoder -> latent -> decoder, trained on a
-generated sine-mixture series) so the whole stack runs with zero setup. Swap it for your
-own model and data. The plumbing around it doesn't change.
+## Install
+
+```bash
+pip install "distrlab[torch]"   # or: uv add "distrlab[torch]"
+```
+
+The package without the extra has only the `distrlab` command and does not install PyTorch.
 
 ## Quickstart
 
-The template is the project in `examples/basic/`. Run all the commands below from that folder.
+The example is the project in [`examples/basic/`](https://github.com/FBosso/distrlab/tree/master/examples/basic)
+of the repository. Clone it, and run the commands below from that folder.
 
 ```bash
-cd examples/basic
+git clone https://github.com/FBosso/distrlab.git
+cd distrlab/examples/basic
 uv sync
 uv run distrlab run
 ```
@@ -103,14 +105,14 @@ If this template is useful in your work, please cite it:
 ```bibtex
 @software{distrlab,
   author = {FBosso},
-  title = {distrlab: a Hydra-based experimentation template for local and HPC training},
+  title = {distrlab: the same PyTorch training locally and on an HPC cluster},
   url = {https://github.com/FBosso/distrlab},
   year = {2026}
 }
 ```
 
-See [`CITATION.cff`](./CITATION.cff) for the machine-readable version.
+See [`CITATION.cff`](https://github.com/FBosso/distrlab/blob/master/CITATION.cff) for the machine-readable version.
 
 ## License
 
-MIT — see [`LICENSE`](./LICENSE).
+MIT — see [`LICENSE`](https://github.com/FBosso/distrlab/blob/master/LICENSE).
