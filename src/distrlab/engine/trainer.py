@@ -7,33 +7,29 @@ import matplotlib
 import matplotlib.pyplot as plt
 
 import torch
-from example_project.utils import TrainerConfig, Snapshot, get_device
+from distrlab.backends.torch import get_device
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import Dataset, DataLoader
 from torch.utils.data.distributed import DistributedSampler
 import fsspec
-from dataclasses import asdict
+
+from distrlab.engine import checkpoint
+from dataclasses import dataclass
+from typing import Optional
 
 
-def atomic_torch_save(obj, path):
-    """Save to a temporary file in the same directory, then rename it over `path`.
+@dataclass
+class TrainerConfig:
+    max_epochs: int = None
+    batch_size: int = None
+    data_loader_workers: int = None
+    checkpoint_dir: Optional[str] = None
+    save_every: int = None
+    keep_last: int = 3
+    seed: Optional[int] = None
+    strategy: str = "ddp"  # "single": one process, no process group
 
-    A job killed during the save leaves the old file whole: os.replace is atomic on
-    one file system. Local paths only.
-    """
-    path = os.fspath(path)
-    tmp_path = f"{path}.tmp"
-    try:
-        torch.save(obj, tmp_path)
-        # flush to disk before the rename, so the new name never points at lost data
-        with open(tmp_path, "rb") as f:
-            os.fsync(f.fileno())
-        os.replace(tmp_path, path)
-    except BaseException:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
-        raise
 
 
 class Trainer():
@@ -41,20 +37,22 @@ class Trainer():
     def __init__(
             self,
             trainer_config: TrainerConfig,
+            task,
             model,
-            optimizer,
-            loss_fn,
+            build_optimizer,
             train_dataset,
             val_dataset=None,
             collate_fn=None,
-            scheduler=None,
     ):
         self.config = trainer_config
+        self.task = task
         self.collate_fn = collate_fn
 
-        # set torchrun vars
-        self.local_rank = int(os.environ["LOCAL_RANK"])
-        self.global_rank = int(os.environ["RANK"])
+        # "single" makes no collective call and needs no torchrun
+        self.distributed = self.config.strategy == "ddp"
+        self.local_rank = int(os.environ["LOCAL_RANK"]) if self.distributed else 0
+        self.global_rank = int(os.environ["RANK"]) if self.distributed else 0
+        self.world_size = dist.get_world_size() if self.distributed else 1
 
         # device and backend agnostic accelleration (CUDA, MPS, XPU,...)
         self.device = get_device(self.local_rank)
@@ -65,45 +63,55 @@ class Trainer():
         self.train_loader = self._prepare_dataloader(train_dataset)
         self.val_loader = self._prepare_dataloader(val_dataset, train=False) if val_dataset else None
 
-        # init train state
+        # init train state. The order matters: model, then strategy (DDP), optimizer,
+        # scheduler and checkpoint. A sharding strategy (FSDP) needs this order.
         self.epochs_run = 0
-        self.model = model.to(self.device)
-        self.optimizer = optimizer
-        self.scheduler = scheduler
+        model = model.to(self.device)
+        # self.model runs the training forward pass. self.raw_model is the module itself,
+        # for the optimizer, the evaluation and the checkpoints
+        self.raw_model = self.model = model
+        if self.distributed:
+            # device_ids must be None for CPU, [index] for an accelerator device
+            device_ids = None if self.device.type == "cpu" else [self.local_rank]
+            self.model = DDP(model, device_ids=device_ids)
+        self.optimizer, self.scheduler = build_optimizer(self.raw_model)
         self.save_every = self.config.save_every
-        self.loss_fn = loss_fn
 
-        # snapshot to resume training
-        if self.config.snapshot_path is None:
-            self.config.snapshot_path = "snapshot.pt"
+        # checkpoint to resume training
+        if self.config.checkpoint_dir is None:
+            self.config.checkpoint_dir = "checkpoints"
+        self.config.checkpoint_dir = os.fspath(self.config.checkpoint_dir)
+        if "://" in self.config.checkpoint_dir:
+            raise ValueError(f"checkpoint_dir must be a local path: {self.config.checkpoint_dir}")
+        if self.config.keep_last < 1:
+            raise ValueError("keep_last must be 1 or more")
         # if present, load it
-        self._load_snapshot()
-        
+        self._load_checkpoint()
+
         history = self._load_metrics_history()
 
-        # best val_loss seen so far (see train()'s best_snapshot.pt save below).
-        # recovered on resume, so a resumed run doesn't reset to +inf and
-        # overwrite a legitimately better best_snapshot.pt with a worse one.
-        self.best_val_loss = self._load_best_val_loss(history)
+        # best val_loss seen so far. recovered on resume, so a resumed run doesn't
+        # reset to +inf and replace a better `best` checkpoint with a worse one.
+        self.best_val_loss = self._load_best_val_loss()
 
-        # epochs past the loaded snapshot are going to be trained again, so drop their
+        # epochs past the loaded checkpoint are going to be trained again, so drop their
         # rows to avoid duplicates
         self.metrics_history = [row for row in history if row["epoch"] <= self.epochs_run]
 
         # let process wait till all are ready to run
-        dist.barrier()
-        # wrap model with DDP. device_ids must be None for CPU, [index] for an
-        # accelerator device
-        device_ids = None if self.device.type == "cpu" else [self.local_rank]
-        self.model = DDP(self.model, device_ids=device_ids)
+        if self.distributed:
+            dist.barrier()
 
     def _prepare_dataloader(self, dataset: Dataset, train: bool = True):
         if train:
-            sampler = DistributedSampler(dataset)
+            sampler = DistributedSampler(
+                dataset, num_replicas=self.world_size, rank=self.global_rank,
+                seed=self.config.seed or 0,
+            )
         else:
             # each sample exactly once, in order. DistributedSampler would shuffle by
             # default and repeat samples to give all ranks the same count
-            sampler = range(self.global_rank, len(dataset), dist.get_world_size())
+            sampler = range(self.global_rank, len(dataset), self.world_size)
         return DataLoader(
             dataset,
             batch_size=self.config.batch_size,
@@ -114,54 +122,41 @@ class Trainer():
             collate_fn=self.collate_fn,
         )
 
-    def _read_snapshot(self, path):
-        # only a missing file returns None. any other error (corrupt file, permissions,
-        # ...) propagates, so an existing snapshot is never silently overwritten
-        try:
-            with fsspec.open(path, "rb") as f:
-                return torch.load(f, map_location="cpu")
-        except FileNotFoundError:
-            return None
-        except Exception as e:
-            raise RuntimeError(
-                f"Cannot load snapshot {path}: {e}. The file exists, so the run stops "
-                "instead of starting from zero. Repair or remove the file."
-            ) from e
+    def _load_best_val_loss(self):
+        best = checkpoint.read_pointer(self.config.checkpoint_dir, "best")
+        return checkpoint.read_state(best)["val_loss"] if best else float("inf")
 
-    def _load_best_val_loss(self, history):
-        best = self._read_snapshot(self._best_snapshot_path())
-        if best is not None and best.get("val_loss") is not None:
-            return best["val_loss"]
-        # best snapshots without a stored val_loss: fall back to the metrics history
-        return min(
-            (row["val_loss"] for row in history if row["val_loss"] is not None),
-            default=float("inf"),
-        )
-
-    def _load_snapshot(self):
-        snapshot_data = self._read_snapshot(self.config.snapshot_path)
-        if snapshot_data is None:
-            print("Snapshot not found. Starting training from scratch")
+    def _load_checkpoint(self):
+        latest = checkpoint.read_pointer(self.config.checkpoint_dir, "latest")
+        if latest is None:
+            # a run from an earlier version must not start again from zero
+            for name in ("snapshot.pt", "best_snapshot.pt"):
+                old = os.path.join(self._run_dir(), name)
+                if os.path.exists(old):
+                    raise RuntimeError(
+                        f"Cannot load {old}: this version does not read snapshot files. "
+                        "Finish that run with the version that started it, or use a new "
+                        "run directory."
+                    )
+            print("No checkpoint found. Starting training from scratch")
             return
 
-        # extract needed items from snapshot
-        snapshot = Snapshot(**snapshot_data)
-        self.model.load_state_dict(snapshot.model_state)
-        self.optimizer.load_state_dict(snapshot.optimizer_state)
-        self.epochs_run = snapshot.finished_epoch
-        if self.scheduler is not None and snapshot.scheduler_state is not None:
-            self.scheduler.load_state_dict(snapshot.scheduler_state)
+        state = checkpoint.load(
+            latest, self.raw_model, self.optimizer, self.scheduler, self.device
+        )
+        self.epochs_run = state["epoch"]
+        print(f"Resuming training from checkpoint at epoch {self.epochs_run}")
 
-        # print log
-        print(f"Resuming training from snapshot at epoch {self.epochs_run}")
+    def _run_dir(self):
+        return os.path.dirname(os.path.normpath(self.config.checkpoint_dir)) or "."
 
     def _metrics_paths(self):
-        metrics_dir = os.path.dirname(self.config.snapshot_path) or "."
+        metrics_dir = self._run_dir()
         return f"{metrics_dir}/metrics.csv", f"{metrics_dir}/metrics.png"
 
     def _load_metrics_history(self):
         csv_path, _ = self._metrics_paths()
-        # same rule as for snapshots: no file means no history; a file that exists
+        # same rule as for checkpoints: no file means no history; a file that exists
         # but cannot be read stops the run, so it is never overwritten
         def to_float(value):
             return float(value) if value not in (None, "") else None
@@ -221,16 +216,20 @@ class Trainer():
         # leaving non-tensor entries (e.g. None for an absent modality) untouched
         if torch.is_tensor(obj):
             return obj.to(self.device, non_blocking=True)
+        if isinstance(obj, tuple) and hasattr(obj, "_fields"):  # namedtuple
+            return type(obj)(*(self._move_to_device(item) for item in obj))
         if isinstance(obj, (list, tuple)):
             return type(obj)(self._move_to_device(item) for item in obj)
         if isinstance(obj, dict):
             return {key: self._move_to_device(value) for key, value in obj.items()}
         return obj
 
-    def _run_batch(self, model, x, y, train: bool = True):
+    def _run_batch(self, model, batch, train: bool = True):
         with torch.set_grad_enabled(train):
-            pred = model(x)
-            loss = self.loss_fn(pred, y)
+            if train:
+                loss = self.task.training_step(model, batch)
+            else:
+                loss = self.task.validation_step(model, batch)["loss"]
 
         if train:
             self.optimizer.zero_grad()
@@ -250,14 +249,12 @@ class Trainer():
 
         # ranks can hold different numbers of val batches, so eval skips the DDP wrapper
         # to avoid any collective call inside forward
-        model = self.model if train else self.model.module
+        model = self.model if train else self.raw_model
 
         total_loss, total_weight = 0.0, 0
         remaining = len(dataloader.sampler)
-        for x, y in dataloader:
-            x = self._move_to_device(x)
-            y = self._move_to_device(y)
-            loss = self._run_batch(model, x, y, train=train)
+        for batch in dataloader:
+            loss = self._run_batch(model, self._move_to_device(batch), train=train)
             # train: every batch weighs the same. eval: weigh by number of samples, so
             # a smaller last batch doesn't count as much as a full one
             weight = 1 if train else min(dataloader.batch_size, remaining)
@@ -268,32 +265,9 @@ class Trainer():
         # average across GPUs so the reported/logged/plotted loss reflects the whole batch
         # across all ranks, not just this rank's local shard.
         totals = torch.tensor([total_loss, total_weight], dtype=torch.float32, device=self.device)
-        dist.all_reduce(totals, op=dist.ReduceOp.SUM)
+        if self.distributed:
+            dist.all_reduce(totals, op=dist.ReduceOp.SUM)
         return (totals[0] / totals[1]).item()
-
-    def _best_snapshot_path(self):
-        return os.path.join(os.path.dirname(self.config.snapshot_path) or ".", "best_snapshot.pt")
-
-    def _save_snapshot(self, epoch, path=None, val_loss=None):
-        path = path or self.config.snapshot_path
-        model = self.model
-
-        # for DDP training this should always be true, just to be safe
-        raw_model = model.module if hasattr(model, "module") else model
-        snapshot = Snapshot(
-            model_state=raw_model.state_dict(),
-            optimizer_state=self.optimizer.state_dict(),
-            finished_epoch=epoch,
-            scheduler_state=self.scheduler.state_dict() if self.scheduler is not None else None,
-            val_loss=val_loss,
-        )
-        # save the snapshot. atomic: a job killed here leaves the previous file whole
-        snapshot = asdict(snapshot)
-        atomic_torch_save(snapshot, path)
-
-        #print log
-        label = "Best snapshot" if path != self.config.snapshot_path else "Snapshot"
-        print(f"{label} saved at epoch {epoch}")
 
     def _log_epoch(self, epoch, train_loss, val_loss, lr, elapsed):
         self.metrics_history.append(
@@ -315,21 +289,29 @@ class Trainer():
             start_time = time.time()
 
             train_loss = self._run_epoch(epoch, self.train_loader, train=True)
-            # step the scheduler before snapshotting, so a resumed run's scheduler state
+            # step the scheduler before saving, so a resumed run's scheduler state
             # is never behind the persisted finished_epoch.
             if self.scheduler is not None:
                 self.scheduler.step()
-            if self.global_rank == 0 and epoch % self.save_every == 0:
-                self._save_snapshot(epoch)
             # eval run
             val_loss = self._run_epoch(epoch, self.val_loader, train=False) if self.val_loader else None
+
+            # every rank takes part in a save. val_loss is the same on all of them
+            pointers = ["latest"] if epoch % self.save_every == 0 else []
+            if val_loss is not None and val_loss < self.best_val_loss:
+                self.best_val_loss = val_loss
+                pointers.append("best")
+            if pointers:
+                checkpoint.save(
+                    self.config.checkpoint_dir, epoch, self.raw_model, self.optimizer,
+                    self.scheduler, val_loss, self.device, pointers, self.config.keep_last,
+                )
+                if self.global_rank == 0:
+                    print(f"Checkpoint saved at epoch {epoch} ({', '.join(pointers)})")
 
             if self.global_rank == 0:
                 lr = self.scheduler.get_last_lr()[0] if self.scheduler is not None else None
                 self._log_epoch(epoch, train_loss, val_loss, lr, time.time() - start_time)
-                if val_loss is not None and val_loss < self.best_val_loss:
-                    self.best_val_loss = val_loss
-                    self._save_snapshot(epoch, path=self._best_snapshot_path(), val_loss=val_loss)
                 # every epoch, independently of save_every
                 self._save_metrics()
 

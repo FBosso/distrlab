@@ -168,10 +168,14 @@ wheels = [
 name = "distrlab"
 version = "0.1.0"
 source = { editable = "." }
-dependencies = [
+
+[package.optional-dependencies]
+torch = [
     { name = "fsspec" },
     { name = "hydra-core" },
     { name = "matplotlib" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "omegaconf" },
     { name = "torch" },
 ]
@@ -183,12 +187,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fsspec", specifier = ">=2024.6" },
-    { name = "hydra-core", specifier = ">=1.3,<1.4" },
-    { name = "matplotlib", specifier = ">=3.9" },
-    { name = "omegaconf", specifier = ">=2.3" },
-    { name = "torch", specifier = ">=2.7" },
+    { name = "fsspec", marker = "extra == 'torch'", specifier = ">=2024.6" },
+    { name = "hydra-core", marker = "extra == 'torch'", specifier = ">=1.3,<1.4" },
+    { name = "matplotlib", marker = "extra == 'torch'", specifier = ">=3.9" },
+    { name = "numpy", marker = "extra == 'torch'" },
+    { name = "omegaconf", marker = "extra == 'torch'", specifier = ">=2.3" },
+    { name = "torch", marker = "extra == 'torch'", specifier = ">=2.7" },
 ]
+provides-extras = ["torch"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.2.0" }]

@@ -65,13 +65,13 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 0.5 | Code in a named package | | DONE |
 | 0.6 | Correct version limits | | DONE |
 | 0.7 | Settings for each node | cluster | DONE |
-| **G0** | **Gate: Phase 0 accepted; decisions D1, D2** | decide | TODO |
-| 1.1 | Library skeleton | | TODO |
-| 1.2 | Distributed setup in the library | | TODO |
-| 1.3 | Task interface and training loop | | TODO |
-| 1.4 | Distributed checkpoints | answer question | TODO |
-| 1.5 | `single` strategy and `distrlab run` | | TODO |
-| 1.6 | First release | publish | TODO |
+| **G0** | **Gate: Phase 0 accepted; decisions D1, D2** | decide | DONE |
+| 1.1 | Library skeleton | | DONE |
+| 1.2 | Distributed setup in the library | | DONE |
+| 1.3 | Task interface and training loop | | DONE |
+| 1.4 | Distributed checkpoints | answer question | DONE |
+| 1.5 | `single` strategy and `distrlab run` | | DONE |
+| 1.6 | First release | publish | REVIEW |
 | **G1** | **Gate: Phase 1 accepted; owner supplies `pbs_info.txt`** | supply file | TODO |
 | 2.1 | Cluster files and profiles | review names | TODO |
 | 2.2 | PBS script generation (dry run) | read script | TODO |
@@ -160,7 +160,8 @@ Command for the owner at gate G1 (it only reads data; remove user and host names
 
 Made: native PyTorch behind a backend interface. PBS Professional / OpenPBS syntax; Torque is out of scope.
 
-Open (the recommendation is not yet a decision):
+D1 and D2 were decided by the owner on 2026-12-22, as recommended. For the others, the
+recommendation is not yet a decision:
 
 | ID | Question | Recommendation | Ask before |
 |---|---|---|---|
@@ -874,3 +875,9 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-20 | 0.7 | On the same Mac, `torchrun --standalone` resolved the loopback address to an `ip6.arpa` name and timed out after 300 s. This is a property of the machine or network. Not repaired. | |
 | 2026-12-20 | 0.7 | The GPU count of a node comes from `nvidia-smi -L`, which ignores `CUDA_VISIBLE_DEVICES`. If PBS limits a job to some GPUs of a node only through that variable, the count is too high. Also, a job that mixes GPU nodes and CPU-only nodes would use two different backends; not tested, probably fails. | |
 | 2026-12-22 | 0.7 | On the cluster, PBS does not set `CUDA_VISIBLE_DEVICES` and `nvidia-smi` shows all 4 GPUs of a node, so a job that requests fewer uses all 4. Request whole nodes (`ngpus=4`). The default in the job script is now 4. | |
+| 2026-12-22 | 1.1 | The template is now `examples/basic/`, with its own lock file and an editable path to `distrlab` (not a uv workspace, so `.venv` stays next to the job script). Existing clones, also on the cluster, must run `uv sync` in that folder and submit jobs from it. Tests run with `uv run --project examples/basic pytest -q`. | |
+| 2026-12-23 | 1.3 | `validation_step` returns a dict, but the engine uses only its `loss`: other metrics are ignored, because `metrics.csv` has fixed columns. With `seed` set, every rank seeds the same way, so ranks draw the same dropout masks. Not repaired. | |
+| 2026-12-23 | 1.4 | Owner: old `snapshot.pt` files need not stay loadable. Checkpoints are local paths only, for load and save (P9). With another number of processes, the random state is not restored. | |
+| 2026-12-24 | 1.5 | `distrlab run` reads the module to start from `[tool.distrlab] module` in the project's `pyproject.toml` (the design does not say how). With 1 process it sets `trainer_config.strategy=single` unless an override asks for `ddp`, also if the config file says `ddp`. | |
+| 2026-12-24 | 1.6 | The example finds `config/` through a path relative to `main.py`, so it works only from an editable install (`uv sync`). A regular `pip install` of the example fails with "Primary config directory not found". Not repaired; it matters for generated projects (step 3.1). | |
+| 2026-12-24 | 1.6 | A new install of `distrlab[torch]` takes the newest PyTorch (2.16.0 today, no upper limit). All tests pass with it on CPU. | |

@@ -1,11 +1,11 @@
-"""Tests for src/train_multi_node.sh with stand-in cluster commands.
+"""Tests for the example's src/train_multi_node.sh with stand-in cluster commands.
 
 No PBS needed: stand-in `pbsdsh`, `torchrun`, `nvidia-smi` and `module` commands run the
 script on this machine. The job must exit with a failure when one node fails or when one
 node writes no status (P1). Each node must count its own GPUs (P5), the port must depend
 on the job (P6) and the overrides must reach the program unchanged (P7).
 
-Run: uv run pytest -q tests/test_pbs_script.py
+Run: uv run --project examples/basic pytest -q tests/test_pbs_script.py
 """
 
 import os
@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = REPO_ROOT / "src" / "train_multi_node.sh"
+SCRIPT = REPO_ROOT / "examples" / "basic" / "src" / "train_multi_node.sh"
 NODES = ["nodeA", "nodeB"]
 RUN_DIR = "outputs/run"  # relative to PBS_O_WORKDIR, as in real use
 
