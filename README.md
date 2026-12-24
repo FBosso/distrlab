@@ -23,7 +23,7 @@ The template is the project in `examples/basic/`. Run all the commands below fro
 ```bash
 cd examples/basic
 uv sync
-uv run torchrun --standalone --nproc_per_node=1 -m example_project.main
+uv run distrlab run
 ```
 
 Trains the example model for a few epochs on synthetic data, writing checkpoints, a
@@ -47,10 +47,14 @@ Inside `examples/basic/`:
 
 ## Running it
 
-**Locally, single node:**
+**Locally:**
 ```bash
-uv run torchrun --standalone --nproc_per_node=<N> -m example_project.main [experiment=<name>] [hydra overrides...]
+uv run distrlab run [hydra overrides...]         # 1 process, no process group
+uv run distrlab run -n <N> [hydra overrides...]  # N processes with DDP, through torchrun
 ```
+`distrlab run` starts the module that `[tool.distrlab]` in `pyproject.toml` names. With 1
+process it uses `trainer_config.strategy=single`, which also works on a Mac GPU (`mps`).
+`torchrun ... -m example_project.main` still works and uses the strategy of the config.
 
 **On an HPC cluster (PBS):**
 ```bash

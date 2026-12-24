@@ -28,6 +28,7 @@ class TrainerConfig:
     save_every: int = None
     keep_last: int = 3
     seed: Optional[int] = None
+    strategy: str = "ddp"  # "single": one process, no process group
 
 
 
@@ -47,9 +48,11 @@ class Trainer():
         self.task = task
         self.collate_fn = collate_fn
 
-        # set torchrun vars
-        self.local_rank = int(os.environ["LOCAL_RANK"])
-        self.global_rank = int(os.environ["RANK"])
+        # "single" makes no collective call and needs no torchrun
+        self.distributed = self.config.strategy == "ddp"
+        self.local_rank = int(os.environ["LOCAL_RANK"]) if self.distributed else 0
+        self.global_rank = int(os.environ["RANK"]) if self.distributed else 0
+        self.world_size = dist.get_world_size() if self.distributed else 1
 
         # device and backend agnostic accelleration (CUDA, MPS, XPU,...)
         self.device = get_device(self.local_rank)
@@ -64,10 +67,14 @@ class Trainer():
         # scheduler and checkpoint. A sharding strategy (FSDP) needs this order.
         self.epochs_run = 0
         model = model.to(self.device)
-        # device_ids must be None for CPU, [index] for an accelerator device
-        device_ids = None if self.device.type == "cpu" else [self.local_rank]
-        self.model = DDP(model, device_ids=device_ids)
-        self.optimizer, self.scheduler = build_optimizer(self.model.module)
+        # self.model runs the training forward pass. self.raw_model is the module itself,
+        # for the optimizer, the evaluation and the checkpoints
+        self.raw_model = self.model = model
+        if self.distributed:
+            # device_ids must be None for CPU, [index] for an accelerator device
+            device_ids = None if self.device.type == "cpu" else [self.local_rank]
+            self.model = DDP(model, device_ids=device_ids)
+        self.optimizer, self.scheduler = build_optimizer(self.raw_model)
         self.save_every = self.config.save_every
 
         # checkpoint to resume training
@@ -92,15 +99,19 @@ class Trainer():
         self.metrics_history = [row for row in history if row["epoch"] <= self.epochs_run]
 
         # let process wait till all are ready to run
-        dist.barrier()
+        if self.distributed:
+            dist.barrier()
 
     def _prepare_dataloader(self, dataset: Dataset, train: bool = True):
         if train:
-            sampler = DistributedSampler(dataset, seed=self.config.seed or 0)
+            sampler = DistributedSampler(
+                dataset, num_replicas=self.world_size, rank=self.global_rank,
+                seed=self.config.seed or 0,
+            )
         else:
             # each sample exactly once, in order. DistributedSampler would shuffle by
             # default and repeat samples to give all ranks the same count
-            sampler = range(self.global_rank, len(dataset), dist.get_world_size())
+            sampler = range(self.global_rank, len(dataset), self.world_size)
         return DataLoader(
             dataset,
             batch_size=self.config.batch_size,
@@ -131,7 +142,7 @@ class Trainer():
             return
 
         state = checkpoint.load(
-            latest, self.model.module, self.optimizer, self.scheduler, self.device
+            latest, self.raw_model, self.optimizer, self.scheduler, self.device
         )
         self.epochs_run = state["epoch"]
         print(f"Resuming training from checkpoint at epoch {self.epochs_run}")
@@ -238,7 +249,7 @@ class Trainer():
 
         # ranks can hold different numbers of val batches, so eval skips the DDP wrapper
         # to avoid any collective call inside forward
-        model = self.model if train else self.model.module
+        model = self.model if train else self.raw_model
 
         total_loss, total_weight = 0.0, 0
         remaining = len(dataloader.sampler)
@@ -254,7 +265,8 @@ class Trainer():
         # average across GPUs so the reported/logged/plotted loss reflects the whole batch
         # across all ranks, not just this rank's local shard.
         totals = torch.tensor([total_loss, total_weight], dtype=torch.float32, device=self.device)
-        dist.all_reduce(totals, op=dist.ReduceOp.SUM)
+        if self.distributed:
+            dist.all_reduce(totals, op=dist.ReduceOp.SUM)
         return (totals[0] / totals[1]).item()
 
     def _log_epoch(self, epoch, train_loss, val_loss, lr, elapsed):
@@ -291,7 +303,7 @@ class Trainer():
                 pointers.append("best")
             if pointers:
                 checkpoint.save(
-                    self.config.checkpoint_dir, epoch, self.model.module, self.optimizer,
+                    self.config.checkpoint_dir, epoch, self.raw_model, self.optimizer,
                     self.scheduler, val_loss, self.device, pointers, self.config.keep_last,
                 )
                 if self.global_rank == 0:

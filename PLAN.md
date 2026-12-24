@@ -69,8 +69,8 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 1.1 | Library skeleton | | DONE |
 | 1.2 | Distributed setup in the library | | DONE |
 | 1.3 | Task interface and training loop | | DONE |
-| 1.4 | Distributed checkpoints | answer question | REVIEW |
-| 1.5 | `single` strategy and `distrlab run` | | TODO |
+| 1.4 | Distributed checkpoints | answer question | DONE |
+| 1.5 | `single` strategy and `distrlab run` | | REVIEW |
 | 1.6 | First release | publish | TODO |
 | **G1** | **Gate: Phase 1 accepted; owner supplies `pbs_info.txt`** | supply file | TODO |
 | 2.1 | Cluster files and profiles | review names | TODO |
@@ -878,3 +878,4 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-22 | 1.1 | The template is now `examples/basic/`, with its own lock file and an editable path to `distrlab` (not a uv workspace, so `.venv` stays next to the job script). Existing clones, also on the cluster, must run `uv sync` in that folder and submit jobs from it. Tests run with `uv run --project examples/basic pytest -q`. | |
 | 2026-12-23 | 1.3 | `validation_step` returns a dict, but the engine uses only its `loss`: other metrics are ignored, because `metrics.csv` has fixed columns. With `seed` set, every rank seeds the same way, so ranks draw the same dropout masks. Not repaired. | |
 | 2026-12-23 | 1.4 | Owner: old `snapshot.pt` files need not stay loadable. Checkpoints are local paths only, for load and save (P9). With another number of processes, the random state is not restored. | |
+| 2026-12-24 | 1.5 | `distrlab run` reads the module to start from `[tool.distrlab] module` in the project's `pyproject.toml` (the design does not say how). With 1 process it sets `trainer_config.strategy=single` unless an override asks for `ddp`, also if the config file says `ddp`. | |

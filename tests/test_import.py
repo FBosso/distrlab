@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 # a None entry in sys.modules makes `import torch` fail, as if it were not installed
-CODE = "import sys; sys.modules['torch'] = None; import distrlab"
+CODE = "import sys; sys.modules['torch'] = None; import distrlab; import distrlab.cli.main"
 
 
 def test_import_without_torch():

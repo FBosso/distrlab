@@ -17,6 +17,9 @@ torch = [
     "numpy",
 ]
 
+[project.scripts]
+distrlab = "distrlab.cli.main:main"
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",

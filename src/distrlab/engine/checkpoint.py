@@ -1,5 +1,6 @@
 """Checkpoints with PyTorch Distributed Checkpoint (DCP). Local paths, on a file system
-that all nodes share. Every rank must call save and load.
+that all nodes share. Every rank must call save and load. Without a
+process group there is one rank.
 
     <checkpoint_dir>/
       latest          name of the checkpoint to resume from
@@ -25,6 +26,20 @@ from torch.distributed.checkpoint.state_dict import get_state_dict, set_state_di
 
 NAME = re.compile(r"epoch_(\d+)(?:-(\d+))?")
 STATE_FILE = "state.pt"
+
+
+# without a process group (strategy single) there is one rank and nothing to wait for
+def _rank():
+    return dist.get_rank() if dist.is_initialized() else 0
+
+
+def _world_size():
+    return dist.get_world_size() if dist.is_initialized() else 1
+
+
+def _barrier():
+    if dist.is_initialized():
+        dist.barrier()
 
 
 def read_pointer(checkpoint_dir, pointer):
@@ -132,7 +147,7 @@ def save(checkpoint_dir, epoch, model, optimizer, scheduler, val_loss, device,
 
     model is the module without its DDP wrapper.
     """
-    rank = dist.get_rank()
+    rank = _rank()
     tmp = os.path.join(checkpoint_dir, f".tmp-epoch_{epoch:06d}")
     if rank == 0:
         os.makedirs(checkpoint_dir, exist_ok=True)
@@ -141,7 +156,7 @@ def save(checkpoint_dir, epoch, model, optimizer, scheduler, val_loss, device,
             if name.startswith(".tmp-"):
                 shutil.rmtree(os.path.join(checkpoint_dir, name))
         os.makedirs(tmp)
-    dist.barrier()
+    _barrier()
 
     model_state, optimizer_state = get_state_dict(model, optimizer)
     dcp.save({"model": model_state, "optimizer": optimizer_state}, checkpoint_id=tmp)
@@ -152,12 +167,12 @@ def save(checkpoint_dir, epoch, model, optimizer, scheduler, val_loss, device,
                 "epoch": epoch,
                 "val_loss": val_loss,
                 "scheduler": scheduler.state_dict() if scheduler is not None else None,
-                "world_size": dist.get_world_size(),
+                "world_size": _world_size(),
                 "model_keys": sorted(model_state),
             },
             os.path.join(tmp, STATE_FILE),
         )
-    dist.barrier()
+    _barrier()
 
     if rank == 0:
         for name in os.listdir(tmp):
@@ -168,7 +183,7 @@ def save(checkpoint_dir, epoch, model, optimizer, scheduler, val_loss, device,
         for pointer in pointers:
             _write_pointer(checkpoint_dir, pointer, name)
         _prune(checkpoint_dir, epoch, keep_last)
-    dist.barrier()
+    _barrier()
 
 
 def load(path, model, optimizer, scheduler, device):
@@ -190,8 +205,8 @@ def load(path, model, optimizer, scheduler, device):
         )
         if scheduler is not None and state["scheduler"] is not None:
             scheduler.load_state_dict(state["scheduler"])
-        if state["world_size"] == dist.get_world_size():
-            rng = torch.load(os.path.join(path, f"rng_{dist.get_rank()}.pt"), map_location="cpu")
+        if state["world_size"] == _world_size():
+            rng = torch.load(os.path.join(path, f"rng_{_rank()}.pt"), map_location="cpu")
             _set_rng_state(rng, device)
     # DCP raises CheckpointException, which is not an Exception
     except (Exception, CheckpointException) as e:

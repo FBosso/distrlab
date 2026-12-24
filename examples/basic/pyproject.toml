@@ -9,6 +9,10 @@ dependencies = [
     "omegaconf>=2.3",
 ]
 
+# the module that `distrlab run` starts
+[tool.distrlab]
+module = "example_project.main"
+
 [tool.uv.sources]
 distrlab = { path = "../..", editable = true }
 

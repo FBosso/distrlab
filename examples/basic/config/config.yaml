@@ -4,6 +4,7 @@ defaults:
 
 #to pass the fundamental parameters to the trainer (expand as needed)
 trainer_config:
+  strategy: ddp  # ddp (under torchrun) or single (one process, no process group)
   max_epochs: 10
   batch_size: 32
   data_loader_workers: 4
