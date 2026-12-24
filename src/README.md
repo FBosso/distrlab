@@ -1,3 +1,9 @@
+---
+noteId: "c73ec700ff7611f19689e3f3f245057a"
+tags: []
+
+---
+
 # src
 
 The code is in the package `example_project/` (imports: `from example_project.utils import ...`).
