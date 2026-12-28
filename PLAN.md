@@ -74,7 +74,7 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 1.6 | First release | publish | DONE |
 | **G1** | **Gate: Phase 1 accepted; owner supplies `pbs_info.txt`** | supply file | DONE |
 | 2.1 | Cluster file format | review format | DONE |
-| 2.2a | Cluster questions, manual entry (`distrlab cluster add`) | try it | TODO |
+| 2.2a | Cluster questions, manual entry (`distrlab cluster add`) | try it | REVIEW |
 | 2.2b | Cluster detection and collect script | cluster | TODO |
 | 2.3 | PBS script generation (dry run) | read script | TODO |
 | 2.4 | Node launcher | | TODO |
