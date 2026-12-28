@@ -73,7 +73,7 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 1.5 | `single` strategy and `distrlab run` | | DONE |
 | 1.6 | First release | publish | DONE |
 | **G1** | **Gate: Phase 1 accepted; owner supplies `pbs_info.txt`** | supply file | DONE |
-| 2.1 | Cluster file format | review format | REVIEW |
+| 2.1 | Cluster file format | review format | DONE |
 | 2.2a | Cluster questions, manual entry (`distrlab cluster add`) | try it | TODO |
 | 2.2b | Cluster detection and collect script | cluster | TODO |
 | 2.3 | PBS script generation (dry run) | read script | TODO |
@@ -83,6 +83,7 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 2.7 | Nodes with different shapes (PBS) | cluster, if possible | TODO |
 | 2.8 | Slurm adapter | find tester | TODO |
 | 2.9 | Scheduler tests in containers | approve image | TODO |
+| 2.10 | The project's own metrics | try it | TODO |
 | **G2** | **Gate: Phase 2 accepted; decision D3** | decide | TODO |
 | 3.1 | Copier template and `distrlab new` | | TODO |
 | 3.2 | Components chosen by the user | | TODO |
@@ -463,6 +464,17 @@ Check: reference scripts. Report `NOT VERIFIED` on real Slurm until someone test
 - Test submission, success and failure.
 
 Check: the tests pass in CI. OpenPBS is not PBS Professional 2024.1.3, so the real cluster test stays necessary.
+
+#### Step 2.10: the project's own metrics
+
+- Today the engine reads only `loss` from `validation_step` and ignores the other values.
+- Average every returned value over all processes, weighted by sample count. Show them in the terminal, `metrics.csv` and `metrics.png`.
+- A config setting names the metric that picks the best checkpoint, and whether higher or lower is better. Default: the lowest `loss`.
+- A resumed run keeps the metric history and the best value. A `metrics.csv` from before this step still loads.
+- A metric that needs all predictions together (for example F1) is not part of this step.
+
+Check, on CPU: a task with an extra metric gives the same values with 1 and 2 processes; with "higher is better", the best checkpoint is the one with the highest value, also after a resume.
+Owner check: add a metric to your task and train.
 
 ### Gate G2
 
@@ -901,3 +913,4 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-28 | G1 | Owner accepts Phase 1. Publishing to PyPI is postponed (agent suggested after step 3.1). `pbs_info.txt` is in the repository folder, not committed. Owner ran a training job and a resume job on the cluster; all nodes exited with 0 and the second printed `Resuming training from checkpoint at epoch 3`. | |
 | 2026-12-28 | plan | Owner: nothing about a particular cluster may be built in (D5). The cluster questions and detection move from 3.5 to the new step 2.2; the old steps 2.2 to 2.8 are now 2.3 to 2.9, and 3.6 and 3.7 are now 3.5 and 3.6. Older entries in this log use the numbers of their date. No cluster file is written by hand. | |
 | 2026-12-28 | plan | Owner: cluster values can be typed by hand or detected; detection must also work through a script run on the cluster. Step 2.2 is split into 2.2a (manual) and 2.2b (detection). | |
+| 2026-12-28 | plan | Owner approved a new step 2.10 for the project's own metrics, before Phase 3 (see the 1.3 entry: extra values of `validation_step` are ignored). | |
