@@ -74,7 +74,8 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 1.6 | First release | publish | DONE |
 | **G1** | **Gate: Phase 1 accepted; owner supplies `pbs_info.txt`** | supply file | DONE |
 | 2.1 | Cluster file format | review format | REVIEW |
-| 2.2 | Cluster questions and detection (`distrlab cluster add`) | cluster | TODO |
+| 2.2a | Cluster questions, manual entry (`distrlab cluster add`) | try it | TODO |
+| 2.2b | Cluster detection and collect script | cluster | TODO |
 | 2.3 | PBS script generation (dry run) | read script | TODO |
 | 2.4 | Node launcher | | TODO |
 | 2.5 | Submission and run directory | cluster | TODO |
@@ -389,20 +390,29 @@ The owner accepts Phase 1 and supplies `pbs_info.txt` (C3).
 - Schema and validation for the file in design R5. A node group can have extra resources (for example memory or GPU type).
 - Profile names, queues and sizes come from the file only. The library has no predefined values (D5).
 - Resolution: profile, then command line overrides (`--nodes`, `--walltime`, `--queue`). Search the project `clusters/` first, then `~/.config/distrlab/clusters/`.
-- No command and no submission in this step. Nobody writes a cluster file by hand: step 2.2 creates them.
+- No command and no submission in this step. Users do not have to write a cluster file by hand: step 2.2a creates it.
 
 Check: unit tests for wrong input and for the order of overrides, with several different made-up clusters.
 Owner check: the format can describe your cluster and clusters unlike it.
 
-#### Step 2.2: cluster questions and detection
+#### Step 2.2a: cluster questions, manual entry
 
-- `distrlab cluster add` asks questions and writes a cluster file. `distrlab cluster detect` only shows what was found. A separate prompt flow (for example `questionary`); it works without torch.
-- Detect with read commands only (`qstat -Q`, `qstat -Qf`, `pbsnodes`, `sinfo`): scheduler, queues that the user can use, node sizes, the GPU resource name, maximum walltime.
-- Ask for what cannot be detected: profile names, number of nodes, GPUs and CPUs per node, walltime, setup commands. Offer detected values as choices or defaults. The user can add more than one profile.
-- If detection fails or is incomplete, the user types the value. No step stops because a cluster is unusual.
+- `distrlab cluster add` asks questions and writes a cluster file. A separate prompt flow (for example `questionary`); it works without torch.
+- The user can always type every value: scheduler, queues, profile names, number of nodes, GPUs and CPUs per node, walltime, setup commands. This needs no access to a cluster. The user can add more than one profile.
 
-Check: parser tests with made-up scheduler output of different shapes (remove personal and company data from real output before you use it in a test); scripted answers give the expected file, which step 2.1 loads.
-Owner check (cluster): run `distrlab cluster add` and compare the detected values with what you know.
+Check: scripted answers give the expected file, which step 2.1 loads.
+Owner check: create a file for your cluster by hand.
+
+#### Step 2.2b: cluster detection and collect script
+
+- A shell script (no Python, no installation) runs read commands only (`qstat`, `pbsnodes`, later `sinfo`), removes user names and writes one file. It knows the output format of each scheduler.
+- On the cluster, `distrlab cluster add` runs this script itself. Elsewhere, the user runs the script on the cluster, copies the file and passes it: `distrlab cluster add --from <file>`.
+- `distrlab cluster detect` only shows what was found: scheduler, queues that the user can use, node sizes, the GPU resource name, maximum walltime.
+- Detected values are choices or defaults in the questions of step 2.2a. The user can change each one. If detection fails or is incomplete, the user types the value.
+- PBS now. The Slurm reader comes with step 2.8.
+
+Check: parser tests with made-up scheduler output of different shapes (remove personal and company data from real output before you use it in a test); `--from` with such a file gives the expected cluster file.
+Owner check (cluster): run the collect script and `distrlab cluster add`, and compare the detected values with what you know.
 
 #### Step 2.3: PBS script generation (dry run)
 
@@ -443,7 +453,7 @@ Owner check: one mixed job, if the cluster has two node types.
 
 #### Step 2.8: Slurm adapter
 
-- Script generation, submission and node information for Slurm.
+- Script generation, submission and node information for Slurm, also in the collect script of step 2.2b.
 
 Check: reference scripts. Report `NOT VERIFIED` on real Slurm until someone tests it there.
 
@@ -483,7 +493,7 @@ Check: each variant generates and trains.
 
 #### Step 3.4: interactive questions
 
-- Implement the questions in design R12. Each has a default. For a new cluster, reuse the flow of step 2.2. Copier does not manage cluster files.
+- Implement the questions in design R12. Each has a default. For a new cluster, reuse the flow of steps 2.2a and 2.2b. Copier does not manage cluster files.
 
 Check: test with scripted answers.
 Owner check: create one project by hand.
@@ -606,7 +616,7 @@ repository and tag releases.
 No commented lines and no static batch file for each queue. The cluster is data. The batch
 script is generated at submission.
 
-`distrlab cluster add` (step 2.2) writes this file from detected values and the user's answers.
+`distrlab cluster add` (steps 2.2a, 2.2b) writes this file from the user's answers and detected values.
 Every name and number below is only an example of one user's answers (D5).
 
 ```yaml
@@ -782,7 +792,7 @@ Created. Next:
   uv run distrlab submit -p gpu_debug     # first cluster job
 ```
 
-Commands (with the step that adds each one): `run` (1.5), `cluster add` and `cluster detect` (2.2), `submit --dry-run` (2.3), `submit`
+Commands (with the step that adds each one): `run` (1.5), `cluster add` (2.2a), `cluster detect` (2.2b), `submit --dry-run` (2.3), `submit`
 (2.5), `resume` (2.6), `new` (3.1), `export` (4.4),
 `doctor` (5.1), `add` (5.2), `update` (5.3), `eject` (5.4).
 
@@ -890,3 +900,4 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-24 | 1.6 | A new install of `distrlab[torch]` takes the newest PyTorch (2.16.0 today, no upper limit). All tests pass with it on CPU. | |
 | 2026-12-28 | G1 | Owner accepts Phase 1. Publishing to PyPI is postponed (agent suggested after step 3.1). `pbs_info.txt` is in the repository folder, not committed. Owner ran a training job and a resume job on the cluster; all nodes exited with 0 and the second printed `Resuming training from checkpoint at epoch 3`. | |
 | 2026-12-28 | plan | Owner: nothing about a particular cluster may be built in (D5). The cluster questions and detection move from 3.5 to the new step 2.2; the old steps 2.2 to 2.8 are now 2.3 to 2.9, and 3.6 and 3.7 are now 3.5 and 3.6. Older entries in this log use the numbers of their date. No cluster file is written by hand. | |
+| 2026-12-28 | plan | Owner: cluster values can be typed by hand or detected; detection must also work through a script run on the cluster. Step 2.2 is split into 2.2a (manual) and 2.2b (detection). | |
