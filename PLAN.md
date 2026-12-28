@@ -73,22 +73,22 @@ Status values: `TODO`, `REVIEW`, `DONE`. "Cluster" means that the owner must do 
 | 1.5 | `single` strategy and `distrlab run` | | DONE |
 | 1.6 | First release | publish | DONE |
 | **G1** | **Gate: Phase 1 accepted; owner supplies `pbs_info.txt`** | supply file | DONE |
-| 2.1 | Cluster files and profiles | review names | TODO |
-| 2.2 | PBS script generation (dry run) | read script | TODO |
-| 2.3 | Node launcher | | TODO |
-| 2.4 | Submission and run directory | cluster | TODO |
-| 2.5 | Resume | cluster | TODO |
-| 2.6 | Nodes with different shapes (PBS) | cluster, if possible | TODO |
-| 2.7 | Slurm adapter | find tester | TODO |
-| 2.8 | Scheduler tests in containers | approve image | TODO |
+| 2.1 | Cluster file format | review format | REVIEW |
+| 2.2 | Cluster questions and detection (`distrlab cluster add`) | cluster | TODO |
+| 2.3 | PBS script generation (dry run) | read script | TODO |
+| 2.4 | Node launcher | | TODO |
+| 2.5 | Submission and run directory | cluster | TODO |
+| 2.6 | Resume | cluster | TODO |
+| 2.7 | Nodes with different shapes (PBS) | cluster, if possible | TODO |
+| 2.8 | Slurm adapter | find tester | TODO |
+| 2.9 | Scheduler tests in containers | approve image | TODO |
 | **G2** | **Gate: Phase 2 accepted; decision D3** | decide | TODO |
 | 3.1 | Copier template and `distrlab new` | | TODO |
 | 3.2 | Components chosen by the user | | TODO |
 | 3.3 | Example data shapes | | TODO |
 | 3.4 | Interactive questions | try it | TODO |
-| 3.5 | Cluster questions and queue detection | cluster | TODO |
-| 3.6 | CI for generated projects | | TODO |
-| 3.7 | Documentation and release 0.2 | external tester, publish | TODO |
+| 3.5 | CI for generated projects | | TODO |
+| 3.6 | Documentation and release 0.2 | external tester, publish | TODO |
 | **G3** | **Gate: Phase 3 accepted** | | TODO |
 | 4.1 | FSDP strategy | | TODO |
 | 4.2 | Mixed precision, accumulation, clipping | | TODO |
@@ -160,13 +160,14 @@ Command for the owner at gate G1 (it only reads data; remove user and host names
 
 Made: native PyTorch behind a backend interface. PBS Professional / OpenPBS syntax; Torque is out of scope.
 
-D1 and D2 were decided by the owner on 2026-12-22, as recommended. For the others, the
-recommendation is not yet a decision:
+D1 and D2 were decided by the owner on 2026-12-22, as recommended. D5 is decided too. For the
+others, the recommendation is not yet a decision:
 
 | ID | Question | Recommendation | Ask before |
 |---|---|---|---|
 | D1 | Config system | Keep Hydra | 1.1 |
 | D2 | Training loop in the library, or copied into each project | Library, with an `eject` command | 1.1 |
+| D5 | Cluster values | Decided by the owner on 2026-12-28: no queue name, node size, time limit, module or profile is built into the library or the template. `distrlab cluster add` detects what it can, asks the rest, and writes the user's cluster file | 2.1 |
 | D3 | TensorFlow support | No | 3.1 |
 | D4 | JAX support | Later, only if users ask | Phase 6 |
 
@@ -189,10 +190,10 @@ PyTorch sources.
 |---|---|---|
 | P5 | GPU count comes from `nvidia-smi` on the head node only. Other nodes can get the wrong count; CPU-only nodes fail. | 0.7 |
 | P6 | `MASTER_PORT=29500` is fixed. Two jobs on a shared node can collide. | 0.7 |
-| P7 | `$HYDRA_OVERRIDES` goes through `qsub -v` and is parsed again by `bash -lc`. Spaces, quotes or commas can break it. | 0.7, 2.4 |
+| P7 | `$HYDRA_OVERRIDES` goes through `qsub -v` and is parsed again by `bash -lc`. Spaces, quotes or commas can break it. | 0.7, 2.5 |
 | P8 | `torch.save` writes directly to the final file. A job killed during a save can leave a partial file (then P2 occurs). | 0.4 |
 | P9 | Snapshot load uses `fsspec`, save does not. Remote paths do not work for save. | 1.4 |
-| P10 | Resume needs the old run directory. The README says that resume is automatic. | 2.5 |
+| P10 | Resume needs the old run directory. The README says that resume is automatic. | 2.6 |
 | P11 | `hydra-core` has no upper limit. Hydra 1.4 (release candidate) has breaking changes: `instantiate()` without an execution whitelist warns in 1.4 and fails in 1.5. | 0.6 |
 | P12 | `model.py` is fixed at three stages. | 3.2 |
 
@@ -383,17 +384,27 @@ The owner accepts Phase 1 and supplies `pbs_info.txt` (C3).
 
 ### Phase 2: cluster files and submission
 
-#### Step 2.1: cluster files and profiles
+#### Step 2.1: cluster file format
 
 - Schema and validation for the file in design R5. A node group can have extra resources (for example memory or GPU type).
+- Profile names, queues and sizes come from the file only. The library has no predefined values (D5).
 - Resolution: profile, then command line overrides (`--nodes`, `--walltime`, `--queue`). Search the project `clusters/` first, then `~/.config/distrlab/clusters/`.
-- Write a cluster file for the owner's cluster from `pbs_info.txt`.
-- No submission in this step.
+- No command and no submission in this step. Nobody writes a cluster file by hand: step 2.2 creates them.
 
-Check: unit tests for wrong input and for the order of overrides.
-Owner check: queue names and resources in the file are correct.
+Check: unit tests for wrong input and for the order of overrides, with several different made-up clusters.
+Owner check: the format can describe your cluster and clusters unlike it.
 
-#### Step 2.2: PBS script generation (dry run)
+#### Step 2.2: cluster questions and detection
+
+- `distrlab cluster add` asks questions and writes a cluster file. `distrlab cluster detect` only shows what was found. A separate prompt flow (for example `questionary`); it works without torch.
+- Detect with read commands only (`qstat -Q`, `qstat -Qf`, `pbsnodes`, `sinfo`): scheduler, queues that the user can use, node sizes, the GPU resource name, maximum walltime.
+- Ask for what cannot be detected: profile names, number of nodes, GPUs and CPUs per node, walltime, setup commands. Offer detected values as choices or defaults. The user can add more than one profile.
+- If detection fails or is incomplete, the user types the value. No step stops because a cluster is unusual.
+
+Check: parser tests with made-up scheduler output of different shapes (remove personal and company data from real output before you use it in a test); scripted answers give the expected file, which step 2.1 loads.
+Owner check (cluster): run `distrlab cluster add` and compare the detected values with what you know.
+
+#### Step 2.3: PBS script generation (dry run)
 
 - Scheduler interface and PBS adapter (design R5). `distrlab submit --dry-run` prints the script.
 - Support `extra_directives` and a custom script template for each cluster.
@@ -401,13 +412,13 @@ Owner check: queue names and resources in the file are correct.
 Check: saved reference scripts for 1 node, 2 equal nodes and 2 node groups; `bash -n` on each.
 Owner check: read one script for your cluster.
 
-#### Step 2.3: node launcher
+#### Step 2.4: node launcher
 
 - `python -m distrlab.launch.node`: count local GPUs, set the port, start `torchrun`, write `node_<rank>.exit`.
 
 Check: on localhost, two launchers with 1 and 2 processes form a group of 3. A failed training gives a status that is not 0.
 
-#### Step 2.4: submission and run directory
+#### Step 2.5: submission and run directory
 
 - Implement the flow in design R6. Overrides travel in the frozen `config.yaml`.
 - Keep the old job script until the owner check passes. Then remove it.
@@ -415,14 +426,14 @@ Check: on localhost, two launchers with 1 and 2 processes form a group of 3. A f
 Check: tests with a stand-in `qsub`.
 Owner check (cluster): 1 node, 2 nodes, and one job that must fail.
 
-#### Step 2.5: resume (P10)
+#### Step 2.6: resume (P10)
 
 - `distrlab resume <run_id>` submits again with the same frozen config and run directory. Correct the README text.
 
 Check: local test.
 Owner check (cluster): stop a job with `qdel` after one epoch, resume, and confirm that it continues.
 
-#### Step 2.6: nodes with different shapes (PBS)
+#### Step 2.7: nodes with different shapes (PBS)
 
 - Join node groups with `+` in `select` (design R8). Print the warnings listed there.
 - The Slurm adapter must give a clear "not supported yet" error.
@@ -430,13 +441,13 @@ Owner check (cluster): stop a job with `qdel` after one epoch, resume, and confi
 Check: reference scripts and launcher test.
 Owner check: one mixed job, if the cluster has two node types.
 
-#### Step 2.7: Slurm adapter
+#### Step 2.8: Slurm adapter
 
 - Script generation, submission and node information for Slurm.
 
 Check: reference scripts. Report `NOT VERIFIED` on real Slurm until someone tests it there.
 
-#### Step 2.8: scheduler tests in containers
+#### Step 2.9: scheduler tests in containers
 
 - Find Slurm and OpenPBS container images. A candidate is `kwwette/testing-batch-system`. Examine it, then ask the owner before you depend on it.
 - Test submission, success and failure.
@@ -472,26 +483,18 @@ Check: each variant generates and trains.
 
 #### Step 3.4: interactive questions
 
-- Implement the questions in design R12. Each has a default.
+- Implement the questions in design R12. Each has a default. For a new cluster, reuse the flow of step 2.2. Copier does not manage cluster files.
 
 Check: test with scripted answers.
 Owner check: create one project by hand.
 
-#### Step 3.5: cluster questions and queue detection
-
-- A separate prompt flow (for example `questionary`) for cluster files: `distrlab cluster add` and `distrlab cluster detect`.
-- Detection uses only read commands (`qstat -Q`, `qstat -Qf`, `sinfo`). Copier must not manage cluster files.
-
-Check: parser tests with `pbs_info.txt` (remove personal data before you commit it).
-Owner check: run detection on the cluster.
-
-#### Step 3.6: CI for generated projects
+#### Step 3.5: CI for generated projects
 
 - CI creates each variant (data shape, strategy, scheduler) and runs its smoke test.
 
 Check: CI passes.
 
-#### Step 3.7: documentation and release 0.2
+#### Step 3.6: documentation and release 0.2
 
 - Quickstart, cluster guide, "how to add a component". Prepare the release. **Stop before you publish.**
 
@@ -603,10 +606,14 @@ repository and tag releases.
 No commented lines and no static batch file for each queue. The cluster is data. The batch
 script is generated at submission.
 
+`distrlab cluster add` (step 2.2) writes this file from detected values and the user's answers.
+Every name and number below is only an example of one user's answers (D5).
+
 ```yaml
 # clusters/mycluster.yaml  (example values)
 scheduler: pbs                  # pbs | slurm | local
 account: null
+gpu_resource: null              # only if the site does not use the usual GPU resource name
 setup:                          # runs on each node before training
   - module load cuda12.9/toolkit/12.9
   - source .venv/bin/activate
@@ -748,8 +755,8 @@ language in version 1.
 | Example data: vector, sequence, image | always | code |
 | Where do you train: local, PBS, Slurm | always | config |
 | Saved cluster, or a new one | cluster | config |
-| Queues (detected or typed) | new cluster | one profile each |
-| Nodes, GPUs, CPUs, walltime | each profile | config |
+| Queue (detected or typed) | each profile | config |
+| Profile name; nodes, GPUs, CPUs, walltime | each profile (as many as the user wants) | config |
 | Setup commands | new cluster | config |
 | Device and CUDA version | always | config + `pyproject.toml` |
 | Default strategy | always | config |
@@ -775,8 +782,8 @@ Created. Next:
   uv run distrlab submit -p gpu_debug     # first cluster job
 ```
 
-Commands (with the step that adds each one): `run` (1.5), `submit --dry-run` (2.2), `submit`
-(2.4), `resume` (2.5), `new` (3.1), `cluster add` and `cluster detect` (3.5), `export` (4.4),
+Commands (with the step that adds each one): `run` (1.5), `cluster add` and `cluster detect` (2.2), `submit --dry-run` (2.3), `submit`
+(2.5), `resume` (2.6), `new` (3.1), `export` (4.4),
 `doctor` (5.1), `add` (5.2), `update` (5.3), `eject` (5.4).
 
 ### R13. Layouts
@@ -882,3 +889,4 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-24 | 1.6 | The example finds `config/` through a path relative to `main.py`, so it works only from an editable install (`uv sync`). A regular `pip install` of the example fails with "Primary config directory not found". Not repaired; it matters for generated projects (step 3.1). | |
 | 2026-12-24 | 1.6 | A new install of `distrlab[torch]` takes the newest PyTorch (2.16.0 today, no upper limit). All tests pass with it on CPU. | |
 | 2026-12-28 | G1 | Owner accepts Phase 1. Publishing to PyPI is postponed (agent suggested after step 3.1). `pbs_info.txt` is in the repository folder, not committed. Owner ran a training job and a resume job on the cluster; all nodes exited with 0 and the second printed `Resuming training from checkpoint at epoch 3`. | |
+| 2026-12-28 | plan | Owner: nothing about a particular cluster may be built in (D5). The cluster questions and detection move from 3.5 to the new step 2.2; the old steps 2.2 to 2.8 are now 2.3 to 2.9, and 3.6 and 3.7 are now 3.5 and 3.6. Older entries in this log use the numbers of their date. No cluster file is written by hand. | |

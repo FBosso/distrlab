@@ -168,6 +168,9 @@ wheels = [
 name = "distrlab"
 version = "0.1.0"
 source = { editable = "." }
+dependencies = [
+    { name = "pyyaml" },
+]
 
 [package.optional-dependencies]
 torch = [
@@ -192,6 +195,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'torch'", specifier = ">=3.9" },
     { name = "numpy", marker = "extra == 'torch'" },
     { name = "omegaconf", marker = "extra == 'torch'", specifier = ">=2.3" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.7" },
 ]
 provides-extras = ["torch"]
