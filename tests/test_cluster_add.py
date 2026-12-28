@@ -37,7 +37,6 @@ def line(text=""):
 PBS_TWO_PROFILES = [
     line(),                                   # scheduler: pbs
     line(),                                   # account: none
-    line(),                                   # GPU resource name: usual
     line("module load tool/1.0"), line("source env/bin/activate"), line(),
     line("small"), line("q1"), line("00:30:00"),
     line("1"), line("2"), line("8"), line(), # 1 node, 2 GPUs, 8 CPUs, no other resource
@@ -71,16 +70,16 @@ def test_pbs_answers_give_the_expected_file(tmp_path):
     assert large.nodes[0].resources == {"mem": "256gb", "scratch": 2}
 
 
-def test_slurm_with_account_and_gpu_name(tmp_path):
+def test_slurm_with_account(tmp_path):
     path = typed(
         lambda: add_cluster("s", start=tmp_path, user_dir=tmp_path),
-        DOWN + ENTER, line("proj-1"), line("tesla"), line(),
+        DOWN + ENTER, line("proj-1"), line(),
         line("one"), line("gpu"), line("01:00:00"),
         line("1"), line("1"), line("4"), line(), line("n"), line("n"),
         line(),
     )
     cluster = load_cluster(path)
-    assert (cluster.scheduler, cluster.account, cluster.gpu_resource) == ("slurm", "proj-1", "tesla")
+    assert (cluster.scheduler, cluster.account, cluster.gpu_resource) == ("slurm", "proj-1", None)
     assert cluster.setup == () and cluster.default_profile is None
 
 
@@ -95,7 +94,7 @@ def test_local_asks_no_queue(tmp_path):
 
 
 SHORT = [  # one profile, nothing optional
-    line(), line(), line(), line(),
+    line(), line(), line(),
     line("p"), line("q"), line("01:00:00"),
     line("1"), line("1"), line("4"), line(), line("n"), line("n"),
     line(),
@@ -123,9 +122,9 @@ def test_name_is_asked_and_a_wrong_answer_is_asked_again(tmp_path):
     path = typed(
         lambda: add_cluster(start=tmp_path, user_dir=tmp_path),
         line("a/b"), CLEAR + line("ok"),       # not a name, then a good one
-        *SHORT[:6],
+        *SHORT[:5],
         line("1h"), CLEAR + line("01:00:00"),  # not a walltime, then a good one
-        *SHORT[7:],
+        *SHORT[6:],
     )
     assert path.name == "ok.yaml"
     assert load_cluster(path).profiles["p"].walltime == "01:00:00"
@@ -165,7 +164,7 @@ def test_command_stopped(tmp_path, monkeypatch):
 def test_typed_number_is_the_number(tmp_path):
     path = typed(
         lambda: add_cluster("c", start=tmp_path, user_dir=tmp_path),
-        *SHORT[:7], line("2"), *SHORT[8:],
+        *SHORT[:6], line("2"), *SHORT[7:],
     )
     assert load_cluster(path).profiles["p"].nodes[0].count == 2
 
@@ -173,7 +172,7 @@ def test_typed_number_is_the_number(tmp_path):
 def test_yes_no_waits_for_enter(tmp_path):
     path = typed(
         lambda: add_cluster("c", start=tmp_path, user_dir=tmp_path),
-        *SHORT[:11], line("n"), line("n"), line("#PBS -V"), line(),
+        *SHORT[:10], line("n"), line("n"), line("#PBS -V"), line(),
     )
     assert load_cluster(path).extra_directives == ("#PBS -V",)
 

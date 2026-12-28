@@ -66,6 +66,13 @@ def _yes(message):
     return _answer(questionary.confirm(message, default=False, auto_enter=False))
 
 
+def _explain(*lines):
+    """What the next question is about, so that the question itself can stay short."""
+    questionary.print("")
+    for line in lines:
+        questionary.print(line, style="italic")
+
+
 def _lines(message):
     """One line for each answer, until an empty one."""
 
@@ -74,7 +81,7 @@ def _lines(message):
 
     lines = []
     while True:
-        line = _text(f"{message} (empty to finish)", check, optional=True)
+        line = _text(f"{message} (Enter to finish)", check, optional=True)
         if line is None:
             return lines
         lines.append(line)
@@ -95,7 +102,7 @@ def _resources():
     resources = {}
     while True:
         text = _answer(questionary.text(
-            "Other resource of a node, as name=value (empty to finish)",
+            "Extra resource per node, e.g. mem=64gb (Enter to skip)",
             validate=_checked(check, convert, optional=True),
         )).strip()
         if not text:
@@ -105,6 +112,7 @@ def _resources():
 
 
 def _node_groups():
+    _explain("How many nodes (machines) a job uses, and what it takes on each one.")
     groups = []
     while True:
         group = {
@@ -116,12 +124,16 @@ def _node_groups():
         if resources:
             group["resources"] = resources
         groups.append(group)
-        if not _yes("Add nodes of a different size to this profile?"):
+        if not _yes("Add nodes with other GPU or CPU numbers?"):
             return groups
 
 
 def _profiles(scheduler):
     profiles = {}
+    _explain(
+        "A profile is a saved job size: queue, time limit and nodes.",
+        "You can save several, for example a short test and a long training.",
+    )
     while True:
         def new_name(value, where):
             if not value:
@@ -129,11 +141,11 @@ def _profiles(scheduler):
             if value in profiles:
                 raise ClusterError(f"there is already a profile {value!r}")
 
-        name = _text("Profile name (a job size that you choose when you submit)", new_name)
+        name = _text("Name of this profile, e.g. test or train", new_name)
         profile = {}
         if scheduler != "local":
-            profile["queue"] = _text("Queue", config._word)
-            profile["walltime"] = _text("Walltime, HH:MM:SS", config._walltime)
+            profile["queue"] = _text("Queue to submit to", config._word)
+            profile["walltime"] = _text("Time limit of a job (HH:MM:SS)", config._walltime)
         profile["nodes"] = _node_groups()
         profiles[name] = profile
         if not _yes("Add another profile?"):
@@ -142,36 +154,35 @@ def _profiles(scheduler):
 
 def ask_cluster():
     """Ask everything that a cluster file holds and return it as the file's content."""
-    scheduler = _answer(questionary.select("Scheduler of the cluster", choices=list(SCHEDULERS)))
+    _explain("The program that queues the jobs. local means no queue, this machine.")
+    scheduler = _answer(questionary.select("Scheduler", choices=list(SCHEDULERS)))
     data = {"scheduler": scheduler}
     if scheduler != "local":
-        account = _text("Account to charge (empty if none)", config._word, optional=True)
+        _explain(
+            "Some clusters require a billing code on each job, to know which budget pays:",
+            "what you write after qsub -A or sbatch --account. It is not your user name.",
+            "Your cluster's administrators give it to you. Most users can skip this.",
+        )
+        account = _text("Billing code (Enter to skip)", config._word, optional=True)
         if account:
             data["account"] = account
-
-        def resource_name(value, where):
-            if not config._RESOURCE_NAME.fullmatch(value):
-                raise ClusterError(f"{value!r} is not a resource name")
-
-        gpu_resource = _text(
-            "Name of the GPU resource, only if your site does not use the usual one "
-            "(empty if unsure)",
-            resource_name,
-            optional=True,
-        )
-        if gpu_resource:
-            data["gpu_resource"] = gpu_resource
-    setup = _lines("Command to run on each node before training")
+    _explain(
+        "Commands that prepare each node before the training starts, for example",
+        "loading CUDA (module load ...) or activating your Python environment",
+        "(source .venv/bin/activate). Type one command at a time.",
+    )
+    setup = _lines("Setup command")
     if setup:
         data["setup"] = setup
     profiles = _profiles(scheduler)
     if len(profiles) > 1:
         data["default_profile"] = _answer(
-            questionary.select("Default profile", choices=list(profiles))
+            questionary.select("Profile to use when you name none", choices=list(profiles))
         )
     data["profiles"] = profiles
     if scheduler != "local":
-        directives = _lines("Extra scheduler line, for example #PBS -m abe")
+        _explain("Advanced: more option lines for the job script, such as #PBS -m abe.")
+        directives = _lines("Extra job script line")
         if directives:
             data["extra_directives"] = directives
     return data
@@ -187,10 +198,10 @@ def _target(name, start, user_dir):
     places = {}
     project = project_folder(start)
     if project:
-        places[f"this project ({project / 'clusters'}), shared if you commit it"] = (
+        places[f"in the project, goes with the code ({project / 'clusters'})"] = (
             project / "clusters"
         )
-    places[f"only for you ({user_dir})"] = user_dir
+    places[f"in your home, for all projects on this computer ({user_dir})"] = user_dir
     choice = next(iter(places))
     if len(places) > 1:
         choice = _answer(questionary.select("Where to save it", choices=list(places)))

@@ -419,6 +419,7 @@ Owner check (cluster): run the collect script and `distrlab cluster add`, and co
 
 - Scheduler interface and PBS adapter (design R5). `distrlab submit --dry-run` prints the script.
 - Support `extra_directives` and a custom script template for each cluster.
+- Choose the cluster file: with one file, use it; with several, the user names one with `--cluster`. A name found in the project wins over the same name in the home folder.
 
 Check: saved reference scripts for 1 node, 2 equal nodes and 2 node groups; `bash -n` on each.
 Owner check: read one script for your cluster.
@@ -914,3 +915,5 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-28 | plan | Owner: nothing about a particular cluster may be built in (D5). The cluster questions and detection move from 3.5 to the new step 2.2; the old steps 2.2 to 2.8 are now 2.3 to 2.9, and 3.6 and 3.7 are now 3.5 and 3.6. Older entries in this log use the numbers of their date. No cluster file is written by hand. | |
 | 2026-12-28 | plan | Owner: cluster values can be typed by hand or detected; detection must also work through a script run on the cluster. Step 2.2 is split into 2.2a (manual) and 2.2b (detection). | |
 | 2026-12-28 | plan | Owner approved a new step 2.10 for the project's own metrics, before Phase 3 (see the 1.3 entry: extra values of `validation_step` are ignored). | |
+| 2026-12-28 | 2.2a | Owner: the questions must be short and clear. `cluster add` does not ask for `gpu_resource`; it stays a key of the file, and step 2.2b detects it. | |
+| 2026-12-28 | plan | Owner: added to step 2.3 how the cluster file is chosen (`--cluster` when there is more than one). | |
