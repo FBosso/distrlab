@@ -12,6 +12,13 @@ from . import config
 from .config import SCHEDULERS, ClusterError, load_cluster, parse_cluster
 
 
+# what the explanations show, so that a user sees only their own scheduler's commands
+EXAMPLES = {
+    "pbs": {"account": "qsub -A", "line": "#PBS -m abe"},
+    "slurm": {"account": "sbatch --account", "line": "#SBATCH --mail-type=END"},
+}
+
+
 class Aborted(Exception):
     """The user stopped the questions. Nothing is written."""
 
@@ -160,7 +167,7 @@ def ask_cluster():
     if scheduler != "local":
         _explain(
             "Some clusters require a billing code on each job, to know which budget pays:",
-            "what you write after qsub -A or sbatch --account. It is not your user name.",
+            f"what you write after {EXAMPLES[scheduler]['account']}. It is not your user name.",
             "Your cluster's administrators give it to you. Most users can skip this.",
         )
         account = _text("Billing code (Enter to skip)", config._word, optional=True)
@@ -181,7 +188,7 @@ def ask_cluster():
         )
     data["profiles"] = profiles
     if scheduler != "local":
-        _explain("Advanced: more option lines for the job script, such as #PBS -m abe.")
+        _explain(f"Advanced: more option lines for the job script, such as {EXAMPLES[scheduler]['line']}.")
         directives = _lines("Extra job script line")
         if directives:
             data["extra_directives"] = directives

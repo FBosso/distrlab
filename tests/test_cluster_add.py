@@ -6,6 +6,7 @@ Run: uv run --project examples/basic pytest -q tests/test_cluster_add.py
 """
 
 import pytest
+import questionary
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
@@ -181,3 +182,20 @@ def test_command_without_a_terminal(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit, match="nothing was written"):
         typed(lambda: main(["cluster", "add", "cli"]))  # the input ends at once
+
+
+@pytest.mark.parametrize(
+    "keys, own, other",
+    [("", ("qsub", "#PBS"), ("sbatch", "#SBATCH")),
+     (DOWN, ("sbatch", "#SBATCH"), ("qsub", "#PBS"))],
+    ids=["pbs", "slurm"],
+)
+def test_examples_match_the_scheduler(tmp_path, monkeypatch, keys, own, other):
+    shown = []
+    monkeypatch.setattr(questionary, "print", lambda text, **_: shown.append(text))
+    typed(
+        lambda: add_cluster("c", start=tmp_path, user_dir=tmp_path), keys + ENTER, *SHORT[1:]
+    )
+    text = "\n".join(shown)
+    assert all(word in text for word in own), text
+    assert not any(word in text for word in other), text

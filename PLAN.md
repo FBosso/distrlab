@@ -410,6 +410,7 @@ Owner check: create a file for your cluster by hand.
 - On the cluster, `distrlab cluster add` runs this script itself. Elsewhere, the user runs the script on the cluster, copies the file and passes it: `distrlab cluster add --from <file>`.
 - `distrlab cluster detect` only shows what was found: scheduler, queues that the user can use, node sizes, the GPU resource name, maximum walltime.
 - Detected values are choices or defaults in the questions of step 2.2a. The user can change each one. If detection fails or is incomplete, the user types the value.
+- Schedulers can need slightly different questions. Every word, question and example shown must fit the scheduler that the user chose.
 - PBS now. The Slurm reader comes with step 2.8.
 
 Check: parser tests with made-up scheduler output of different shapes (remove personal and company data from real output before you use it in a test); `--from` with such a file gives the expected cluster file.
@@ -456,6 +457,7 @@ Owner check: one mixed job, if the cluster has two node types.
 #### Step 2.8: Slurm adapter
 
 - Script generation, submission and node information for Slurm, also in the collect script of step 2.2b.
+- Adapt the questions of `cluster add` to Slurm, and the file format if needed: "partition" instead of "queue", QOS (required on some clusters), and time limits with days (`2-00:00:00`).
 
 Check: reference scripts. Report `NOT VERIFIED` on real Slurm until someone tests it there.
 
@@ -917,3 +919,4 @@ its distribution API was documented for the JAX backend only.
 | 2026-12-28 | plan | Owner approved a new step 2.10 for the project's own metrics, before Phase 3 (see the 1.3 entry: extra values of `validation_step` are ignored). | |
 | 2026-12-28 | 2.2a | Owner: the questions must be short and clear. `cluster add` does not ask for `gpu_resource`; it stays a key of the file, and step 2.2b detects it. | |
 | 2026-12-28 | plan | Owner: added to step 2.3 how the cluster file is chosen (`--cluster` when there is more than one). | |
+| 2026-12-28 | plan | Owner: questions may differ by scheduler. The examples in `cluster add` now fit the chosen scheduler; the rest of the Slurm differences are listed in step 2.8. | |
